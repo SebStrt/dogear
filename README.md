@@ -5,7 +5,7 @@ Peel the bottom right corner of your rightmost monitor. Inspired by [Veylit](htt
 **[Try it in your browser](https://sebstrt.github.io/dogear/)**, on a pretend desktop.
 
 ## Download
-Get `Dogear-1.0.0.zip` from the [latest release](https://github.com/SebStrt/dogear/releases/latest), unpack it into a folder where it can stay and open `Dogear.exe`.
+Get the Dogear zip from the [latest release](https://github.com/SebStrt/dogear/releases/latest), unpack it into a folder where it can stay and open `Dogear.exe`.
 
 - It needs Microsoft's [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) (x64). If that is missing, Windows shows a message with a link.
 - Dogear isn't signed, so Windows will probably warn you the first time. If you trust this page, choose **More info**, then **Run anyway**.
