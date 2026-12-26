@@ -1,0 +1,22 @@
+# built
+bin/
+obj/
+app/
+*.pdb
+
+# private: notes, recordings and everything that shows the owner's screen
+private/
+promo/*
+!promo/website/
+*.mp4
+*.mkv
+*.dat
+log.txt
+
+# local settings
+.claude/*
+!.claude/launch.json
+CLAUDE.local.md
+.vs/
+*.user
+Thumbs.db
