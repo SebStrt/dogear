@@ -22,7 +22,7 @@ Get `Dogear-1.0.0.zip` from the [latest release](https://github.com/SebStrt/doge
 | Pull a note's left edge inwards | It folds into a paper plane; let go while moving to throw it across the screens |
 | Pull a note's bottom left corner inwards | It crumples into a ball that drops, rolls and can be thrown |
 | Pull a note's top edge down | It folds into a paper boat that sails behind the edge of your taskbar, turns round at the end and drops anchor after a few minutes |
-| Let a plane or ball come down on an open window | It lands on the window's top edge, rides along when you move the window and falls when you close it |
+| Let a plane, ball or boat come down on an open window | It lands on the window's top edge (a boat sails along it), rides along when you move the window and falls when you close it |
 | Double-click a plane, ball or boat | It unfolds into the note again. Right-click clears it away |
 | Click the pencil on a note | Draw on it: four colours, or the rainbow ring for a colour wheel and the colours you picked lately; eraser (or right mouse button), `Ctrl+Z` takes back, Shift draws straight, Esc ends |
 | Click the colour button on a note | Next paper colour; one of them is white. “White paper for new notes” is in the settings |
