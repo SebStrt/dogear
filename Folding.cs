@@ -140,25 +140,72 @@ static class Origami
 /// <summary>How a paper plane or ball moves over all monitors, in screen pixels. No windows in here, so the self-test can play it through quickly.</summary>
 sealed class Body
 {
+    // ───── window edges to land on; whoever moves the papers supplies them ─────
+    public static Ledge[] Ledges = []; Ledge _seat; public bool Up => _seat.Id != 0; public nint Seat => _seat.Id; const double Grip = 14000, Weight = 6000, Slack = 320, Far = 400; double _rideX, _rideY;      // what lies there gains speed only so fast: more than Slack behind its window and it slips
+    /// <summary>How far the middle lies above whatever it rests on, and how much space it needs above an edge.</summary>
+    double Foot => Ball ? R : R * .3; double Room => Ball ? R * 2 : R * 1.2;
+    bool Fits(in Ledge l, double x) => x >= l.L - 2 && x < l.R + 2 && x >= _m.L && x < _m.R && l.Y - Room >= _w.T && l.Y < _w.B;
+    /// <summary>The highest edge at x between two heights.</summary>
+    bool Find(double x, double from, double to, out Ledge found) { found = default; foreach (var l in Ledges) if (l.Y >= from && l.Y <= to && (found.Id == 0 || l.Y < found.Y) && Fits(l, x)) found = l; return found.Id != 0; }
+    void Land(in Ledge l)
+    {
+        Y = l.Y - Foot; double v = VY - l.VY; if (Ball && v > 170 * K) { VY = Math.Min(0, l.VY - v * .5); return; } Floor = true; _seat = l; _rideX = l.VX; _rideY = l.VY; VX = VX * (Ball ? 1 : .8) - l.VX; VY = 0;      // from now on the speed is the one along the edge
+    }
+    /// <summary>Still on an edge at x? Two windows side by side at the same height count as one.</summary>
+    bool Keeps(double x) { if (!Find(x, _seat.Y - 2, _seat.Y + 2, out var l)) return false; if (l.Id != _seat.Id) { VX += _seat.VX - l.VX; _rideX = l.VX; _rideY = l.VY; } _seat = l; Y = l.Y - Foot; return true; }
+    void Leave() { VX += _seat.VX; VY = Math.Clamp(_seat.VY, -2600 * K, 2600 * K); if (!Ball && Math.Abs(VX) > 40) Side = Math.Sign(VX); _seat = default; Still = Floor = false; _lost = _sleep = _path = 0; }
+    void Loose() { if (Up) { Y = Math.Min(Y, _seat.Y - Foot); VX += _seat.VX; VY += _seat.VY; _seat = default; } Still = Floor = false; }
+
+    /// <summary>How far a window moved. Pulling one side only makes it wider or narrower. False if it is suddenly somewhere else.</summary>
+    static bool Way(in Ledge a, in Ledge b, out double dx, out double dy) { double l = b.WL - a.WL, r = b.WR - a.WR; dx = l * r <= 0 ? 0 : Math.Sign(l) * Math.Min(Math.Abs(l), Math.Abs(r)); dy = b.Y - a.Y; return Math.Abs(dx) <= Far && Math.Abs(dy) <= Far; }
+    static Ledge Of(Ledge[] all, nint id) { foreach (var l in all) if (l.Id == id) return l; return default; }
+    /// <summary>The windows were looked at again, dt seconds after the last time (0: too long ago to tell their speed). What lies on an edge rides along, slips or falls.</summary>
+    public static void Shift(Ledge[] next, double dt, IReadOnlyList<Body> papers)
+    {
+        var was = Ledges; for (int i = 0; dt > 0 && i < next.Length; i++)
+        {
+            var o = Of(was, next[i].Id); if (o.Id == 0 || !Way(o, next[i], out var dx, out var dy)) continue; double q = 1 - Math.Exp(-dt / .08), vx = o.VX + (dx / dt - o.VX) * q, vy = o.VY + (dy / dt - o.VY) * q;      // evened out, because windows move in little jumps
+            next[i] = next[i] with { VX = Math.Abs(vx) < 1 ? 0 : vx, VY = Math.Abs(vy) < 1 ? 0 : vy };
+        }
+        Ledges = next; bool stir = false; foreach (var b in papers) stir |= b.Ride(was, dt); if (stir) foreach (var b in papers) if (b.Ball && b.Still && !b.Floor) b.Still = false;      // it may have been lying on one that fell
+    }
+    bool Ride(Ledge[] was, double dt)
+    {
+        if (Boat || Gone) return false; double foot = Y + Foot;
+        if (!Up)
+        {   // a window pushed up under something that is falling catches it
+            if (!Floor && !Still && dt > 0) foreach (var l in Ledges) { if (foot <= l.Y || VY < l.VY) continue; var a = Of(was, l.Id); if (a.Id != 0 && foot <= a.Y + .5 && Way(a, l, out _, out _) && Fits(l, X)) { Land(l); break; } } return false;
+        }
+        var o = _seat; var n = Of(Ledges, o.Id); if (n.Id == 0 || !Way(o, n, out var dx, out var dy)) { Leave(); return true; }
+        double most = dt > 0 ? Grip * K * dt : 1e9; _rideX += Math.Clamp(n.VX - _rideX, -most, most); _rideY = Math.Min(n.VY, dt > 0 ? _rideY + Weight * K * dt : 1e9);
+        if (n.VY - _rideY > Slack * K) { Y = Math.Min(Y + _rideY * dt, n.Y - Foot); _seat = n with { VY = _rideY }; Leave(); return true; }      // pulled away below it, or stopped dead on the way up
+        double late = n.VX - _rideX, slip = Math.Abs(late) - Slack * K; if (slip > 0) { VX -= Math.Sign(late) * slip; _rideX += Math.Sign(late) * slip; Still = false; _sleep = _path = 0; }
+        X += dx; _seat = n; Y = n.Y - Foot; if (!In(_m, X, Y)) { Enter(); if (!In(_m, X, Y)) X = Math.Clamp(X, _m.L + R, _m.R - R); } if (!Keeps(X)) { Leave(); return true; } return dx != 0 || dy != 0;
+    }
+
     public static List<(N.RECT M, N.RECT Work)> World = []; public static Func<List<(N.RECT M, N.RECT Work)>> Desks = N.Desks;
     public bool Ball, Boat, Still, Gone, Floor; double _sail; public double Splash; public const double Draft = .25; /* how much of R lies below the middle and above the water */ public N.RECT On => _m; public double Sea => _w.B; public double X, Y, VX, VY, R = 40, K = 1, Turn; public int Side = 1; double _t, _lost, _sleep, _path; N.RECT _m, _w;
     /// <summary>Dogear's own corner: things roll back out of it, or the lifted corner would lie over them.</summary>
     public static Func<(int X, int Y, int Size)> Ramp = () => (0, 0, 0);
-    double Push(double dt) { var (x, y, n) = Ramp(); return n > 0 && Math.Abs(_m.R - x) < 2 && Math.Abs(_m.B - y) < 2 && X + R > x - n ? 520 * K * dt : 0; }
-    public void Place(double x, double y) { X = x; Y = y; Enter(); }
+    double Push(double dt) { var (x, y, n) = Ramp(); return n > 0 && Math.Abs(_m.R - x) < 2 && Math.Abs(_m.B - y) < 2 && X + R > x - n && Y + Foot > y - n ? 520 * K * dt : 0; }
+    public void Place(double x, double y) { X = x; Y = y; _seat = default; Enter(); }
     void Enter() { if (World.Count == 0) World = Desks(); var c = World.OrderBy(d => Math.Max(0, Math.Max(d.M.L - X, X - d.M.R)) + Math.Max(0, Math.Max(d.M.T - Y, Y - d.M.B))).First(); _m = c.M; _w = c.Work; }
     static bool In(N.RECT r, double x, double y) => x >= r.L && x < r.R && y >= r.T && y < r.B;
 
     public void Throw(double vx, double vy)
     {
-        World = Desks(); Still = Floor = false; _lost = _sleep = _path = 0; double v = Math.Sqrt(vx * vx + vy * vy), max = 5200 * K; if (v > max) { vx *= max / v; vy *= max / v; v = max; } Enter();
+        World = Desks(); Still = Floor = false; _seat = default; _lost = _sleep = _path = 0; double v = Math.Sqrt(vx * vx + vy * vy), max = 5200 * K; if (v > max) { vx *= max / v; vy *= max / v; v = max; } Enter(); if (!Boat && v < 300 * K && Find(X, Y + Foot - R * .5, Y + Foot, out var l)) Y = l.Y - Foot;      // put down with most of it above an edge
         if (Boat) { _sail = 0; if (Math.Abs(vx) > 40) Side = Math.Sign(vx); } else if (!Ball) { if (Math.Abs(vx) > 40) Side = Math.Sign(vx); if (v < 260 * K) { vx = Side * 260 * K; vy = 40 * K; } } VX = vx; VY = vy;
     }
     public void Step(double dt) { if (Still || Gone) return; for (int i = 0; i < 4 && !Still && !Gone; i++) if (Boat) Sail(dt / 4); else if (Ball) Roll(dt / 4); else Glide(dt / 4); }
 
     void Glide(double dt)
     {
-        _t += dt; double g = 520 * K, trim = 640 * K, v = Math.Max(70 * K, Math.Sqrt(VX * VX + VY * VY)), low = _w.B - R * .3;
+        _t += dt; double g = 520 * K, trim = 640 * K, v = Math.Max(70 * K, Math.Sqrt(VX * VX + VY * VY)), low = _w.B - R * .3, foot = Y + Foot;
+        if (Floor && Up)
+        {
+            VX *= Math.Exp(-3.2 * dt); double up = Push(dt); VX -= up; if (Math.Abs(VX) < 90 * K && !World.Any(d => In(d.M, X + VX * dt, Y))) VX = 0; X += VX * dt; if (!In(_m, X, Y)) Enter(); if (!Keeps(X)) Leave(); else if (Math.Abs(VX) < 12 && up == 0) { VX = VY = 0; Still = true; } return;
+        }
         if (Floor)      // it slides to a stop, but never half off the screen
         {
             VX *= Math.Exp(-3.2 * dt); double up = Push(dt); VX -= up; if ((X < _m.L || X > _m.R) && Math.Abs(VX) < 90 * K) VX = (X < _m.L ? -90 : 90) * K; X += VX * dt; Y = low; if (Math.Abs(VX) < 12 && up == 0) { VX = VY = 0; Still = true; } if (!In(_m, X, Y)) { var o = _m; Enter(); if (o.L == _m.L && o.T == _m.T) { if (X < o.L - R || X > o.R + R) Gone = true; } else Floor = false; } return;
@@ -166,7 +213,7 @@ sealed class Body
         // The classic paper plane equations: lift grows with speed, so it dips, picks up speed and rises again. Capped, or a hard throw would only loop.
         double a = Math.Atan2(-VY, VX * Side), lift = Math.Min(g * v * v / (trim * trim), 1.55 * g); a += Math.Clamp((lift - g * Math.Cos(a)) / v + .22 * Math.Sin(_t * 3.3), -5, 5) * dt; v += (-g * Math.Sin(a) - g * v * v / (trim * trim) / 9) * dt;
         VX = Side * v * Math.Cos(a); VY = -v * Math.Sin(a); X += VX * dt; Y += VY * dt;
-        var at = World.FirstOrDefault(d => In(d.M, X, Y)); if (at.M.W > 0) { _m = at.M; _w = at.Work; _lost = 0; if (VY > 0 && Y >= _w.B - R * .3 && !World.Any(d => In(d.M, X, _m.B + 5))) { Floor = true; VX *= .8; VY = 0; Y = _w.B - R * .3; } return; }
+        var at = World.FirstOrDefault(d => In(d.M, X, Y)); if (at.M.W > 0) { _m = at.M; _w = at.Work; _lost = 0; if (VY > 0 && Find(X, foot - .5, Y + Foot, out var edge)) Land(edge); else if (VY > 0 && Y >= _w.B - R * .3 && !World.Any(d => In(d.M, X, _m.B + 5))) { Floor = true; VX *= .8; VY = 0; Y = _w.B - R * .3; } return; }
         _lost += dt; double l = World.Min(d => d.M.L), r = World.Max(d => d.M.R), b = World.Max(d => d.M.B), top = World.Min(d => d.M.T); if (X < l - R * 2 || X > r + R * 2 || Y > b + R * 2 || _lost > (Y < top + 300 ? 6 : 1.2)) Gone = true;
     }
     /// <summary>Falls, splashes, then sails along the taskbar and turns round at the end, or goes down a waterfall to a lower monitor. After a while it drops anchor.</summary>
@@ -184,25 +231,29 @@ sealed class Body
         foreach (int s in new[] { -1, 1 })
         {
             double edge = s < 0 ? _m.L : _m.R; if (s * (nx + s * R - edge) <= 0) continue; double px = edge + s * 2; var next = World.FirstOrDefault(d => px >= d.M.L && px < d.M.R && ny + R <= d.Work.B + 2 && ny + R > d.M.T - 3000 && (ny >= d.M.T || ny < _m.T));
-            if (next.M.W == 0) { if (s * VX > 0) VX = -VX * .62; nx = s > 0 ? Math.Max(edge - R, nx - 700 * K * dt) : Math.Min(edge + R, nx + 700 * K * dt); } else if (s * (nx - edge) > 0) { _m = next.M; _w = next.Work; moved = true; if (Ball && ny < _w.B - R - 1) Floor = false; }
+            if (next.M.W == 0) { if (s * VX > 0) VX = -VX * .62; nx = s > 0 ? Math.Max(edge - R, nx - 700 * K * dt) : Math.Min(edge + R, nx + 700 * K * dt); } else if (s * (nx - edge) > 0) { _m = next.M; _w = next.Work; moved = true; if (Ball && !Up && ny < _w.B - R - 1) Floor = false; }
         }
         return moved;
     }
     void Roll(double dt)
     {
-        if (!Floor) VY += 2600 * K * dt; double nx = X + VX * dt, ny = Y + VY * dt, fl = _w.B - R; if (Walls(ref nx, ny, dt)) fl = _w.B - R;
-        if (ny >= fl) { ny = fl; if (VY > 0) VY = VY > 170 * K ? -VY * .5 : 0; Floor = VY == 0; } else if (Floor && ny < fl - 1) Floor = false;
+        if (!Floor) VY += 2600 * K * dt; double nx = X + VX * dt, ny = Y + VY * dt, fl = _w.B - R, x0 = X, y0 = Y; if (Walls(ref nx, ny, dt)) fl = _w.B - R;
+        if (Up) { if (Keeps(nx)) fl = ny = Y; else { Leave(); ny = Y; } } else if (VY > 0 && Find(nx, Y + R - .5, ny + R, out var l)) { Land(l); ny = Y; }
+        else if (ny >= fl) { ny = fl; if (VY > 0) VY = VY > 170 * K ? -VY * .5 : 0; Floor = VY == 0; } else if (Floor && ny < fl - 1) Floor = false;
         if (Floor) { VX *= Math.Exp(-.85 * dt); double up = Push(dt); VX -= up; VX -= Math.Sign(VX) * Math.Min(Math.Abs(VX), 45 * K * dt); if (Math.Abs(VX) < 4 && up == 0) { VX = 0; Still = true; } }
-        _path += Math.Abs(nx - X) + Math.Abs(ny - Y); X = nx; Y = ny; _sleep += dt; if (_sleep > 1) { if (_path < 3) { VX = VY = 0; Still = true; } _sleep = _path = 0; }
+        _path += Math.Abs(nx - x0) + Math.Abs(ny - y0); X = nx; Y = ny; _sleep += dt; if (_sleep > 1) { if (_path < 3) { VX = VY = 0; Still = true; } _sleep = _path = 0; }
     }
     /// <summary>Two balls bump into each other. A held one pushes and isn't pushed.</summary>
     public static bool Bump(Body a, Body b, bool aHeld, bool bHeld)
     {
         double dx = b.X - a.X, dy = b.Y - a.Y, d = Math.Sqrt(dx * dx + dy * dy), min = (a.R + b.R) * .94; if (d >= min || aHeld && bHeld) return false; if (d < .5) { dx = 1; dy = 0; d = 1; }
         dx /= d; dy /= d; double wa = aHeld ? 0 : bHeld ? 1 : .5, wb = 1 - wa, push = min - d, rel = (b.VX - a.VX) * dx + (b.VY - a.VY) * dy; a.X -= dx * push * wa; a.Y -= dy * push * wa; b.X += dx * push * wb; b.Y += dy * push * wb;
-        if (rel < 0) { double j = -rel * 1.55; a.VX -= dx * j * wa; a.VY -= dy * j * wa; b.VX += dx * j * wb; b.VY += dy * j * wb; } if (push > .8 || rel < -20) { if (!aHeld) a.Still = a.Floor = false; if (!bHeld) b.Still = b.Floor = false; } return true;
+        if (rel < 0) { double j = -rel * 1.55; a.VX -= dx * j * wa; a.VY -= dy * j * wa; b.VX += dx * j * wb; b.VY += dy * j * wb; } if (push > .8 || rel < -20) { if (!aHeld) a.Loose(); if (!bHeld) b.Loose(); } return true;
     }
 }
+
+/// <summary>A piece of a window's top edge that can be seen, in screen pixels. Id is the window, WL and WR its left and right side, VX and VY how fast it moves.</summary>
+readonly record struct Ledge(nint Id, int L, int R, int Y, int WL, int WR, double VX = 0, double VY = 0);
 
 /// <summary>A note that became a paper plane or a ball. The note already counts as thrown away; double-click unfolds it, right-click clears it away.</summary>
 sealed class Toy : Window
@@ -222,7 +273,7 @@ sealed class Toy : Window
         // Straight from Windows: WPF looks up what was clicked from an older position and misses anything that flies.
         HwndSource.FromHwnd(_h).AddHook((nint h, int msg, nint w, nint l, ref bool handled) => { if (msg == 0x201) { handled = true; Pressed(N.ClickPos()); } else if (msg == 0x202) { handled = true; if (_real) LetGo(); } return 0; });
         MouseRightButtonUp += (_, _) => Vanish(); DpiChanged += (_, _) => Dispatcher.BeginInvoke(() => { if (!_leaving) { Move(); _look.InvalidateVisual(); } });
-        All.Add(this); foreach (var old in All.Where(t => !t.Held && t != this && !t._leaving).Take(Math.Max(0, All.Count(t => !t._leaving) - 10)).ToList()) old.Vanish(); Closed += (_, _) => All.Remove(this);
+        All.Add(this); foreach (var old in All.Where(t => !t.Held && t != this && !t._leaving).Take(Math.Max(0, All.Count(t => !t._leaving) - 10)).ToList()) old.Vanish(); Closed += (_, _) => { All.Remove(this); if (!All.Any(t => t.B.Up)) Watch(false); };
         Move(); Show(); Move(); Wake();
     }
     // ───── catching in flight; Grab runs on the mouse hook's thread, so it only reads a finished list ─────
@@ -273,15 +324,37 @@ sealed class Toy : Window
     {
         var rt = ((RenderingEventArgs)e).RenderingTime; if (rt == _last) return; double dt = _last == default ? .008 : Math.Min((rt - _last).TotalSeconds, .04); _last = rt; Turn(dt);
     }
+    // ───── window edges: looked up every frame while one of them moves, ten times a second while paper moves, five times a second while it rests on one, otherwise not at all ─────
+    public static Func<Ledge[]> Windows = () => App.Demo ? [] : N.Ledges(); static double _seen, _hot; static bool _drag; static nint _hook; static N.WinEventProc _event; static DispatcherTimer _peek;
+    static double Clock => System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency;
+    static bool Same(IEnumerable<Ledge> a, IEnumerable<Ledge> b) => a.Select(l => l with { VX = 0, VY = 0 }).SequenceEqual(b);
+    static void Survey(List<Toy> live)
+    {
+        double now = Clock, since = now - _seen; if (now > _hot && since < .095 || !live.Any(t => !t.B.Boat && (t.Held || !t.B.Still || t.B.Up))) return;
+        var next = Windows(); _seen = now; var was = Body.Ledges; var loose = live.Where(t => !t.B.Boat && !t.Held).ToList();
+        if (loose.Any(t => !t.B.Still) ? !Same(was, next) : loose.Where(t => t.B.Up).Select(t => t.B.Seat).Distinct().Any(id => !Same(was.Where(l => l.Id == id), next.Where(l => l.Id == id)))) _hot = now + (_drag ? 10 : .5);
+        var at = loose.Select(t => (t.B.X, t.B.Y)).ToList(); Body.Shift(next, since > .5 ? 0 : since, loose.Select(t => t.B).ToList()); for (int i = 0; i < loose.Count; i++) if (at[i] != (loose[i].B.X, loose[i].B.Y)) loose[i].Move();
+    }
+    /// <summary>While something rests on a window: Windows tells when that window is about to be dragged, and a slow timer finds the rest.</summary>
+    static void Watch(bool on)
+    {
+        if (on == (_hook != 0)) return; if (!on) { N.UnhookWinEvent(_hook); _hook = 0; _drag = false; _peek.Stop(); return; }
+        _event ??= (_, ev, h, _, _, _, _) =>
+        {
+            if (ev == 0xA) { if (!All.Any(t => t.B.Seat == h)) return; _drag = true; } else if (ev == 0xB) { if (!_drag) return; _drag = false; } else if (ev is not (3 or 0x16 or 0x17)) return;      // 3: another window in front, 0x16 and 0x17: minimised and back
+            _hot = Clock + (_drag ? 10 : .5); Wake();
+        };
+        _hook = N.SetWinEventHook(3, 0x17, 0, _event, 0, 0, 0); _peek ??= new DispatcherTimer(TimeSpan.FromMilliseconds(200), DispatcherPriority.Render, (_, _) => { if (_running) return; var live = All.Where(t => !t._leaving).ToList(); Survey(live); if (Clock < _hot || live.Any(t => !t.B.Still)) Wake(); }, Application.Current.Dispatcher); _peek.Start();
+    }
     static void Turn(double dt)
     {
-        var live = All.Where(t => !t._leaving).ToList();
+        var live = All.Where(t => !t._leaving).ToList(); Survey(live);
         foreach (var t in live) t.Go(dt);
         for (int i = 0; i < live.Count; i++) for (int j = i + 1; j < live.Count; j++) if (live[i].B.Ball && live[j].B.Ball && Body.Bump(live[i].B, live[j].B, live[i].Held, live[j].Held)) { live[i].Move(); live[j].Move(); }
         _flying = live.Where(t => !t.Held && !t.B.Still && !t.B.Gone).Where(t => !(t.B.Boat && t.B.Floor)).Select(t => (t.B.X, t.B.Y, t.B.R * (t.B.Ball ? 1.35 : 1.9), t)).ToArray();
-        if (live.All(t => !t.Held && (t.B.Still || t.B.Boat && t.B.Floor && t.B.Splash < .06)))
+        bool up = live.Any(t => t.B.Up); Watch(up); if (!(up && Clock < _hot) && live.All(t => !t.Held && (t.B.Still || t.B.Boat && t.B.Floor && t.B.Splash < .06)))
         {   // boats that only bob along don't need every frame
-            if (_running) { _running = false; CompositionTarget.Rendering -= Tick; } if (live.All(t => t.B.Still)) _calm?.Stop(); else { _calm ??= new DispatcherTimer(TimeSpan.FromMilliseconds(33), DispatcherPriority.Render, (_, _) => Turn(.033), Application.Current.Dispatcher); _calm.Start(); }
+            if (!up) Body.Ledges = []; if (_running) { _running = false; CompositionTarget.Rendering -= Tick; } if (live.All(t => t.B.Still)) _calm?.Stop(); else { _calm ??= new DispatcherTimer(TimeSpan.FromMilliseconds(33), DispatcherPriority.Render, (_, _) => Turn(.033), Application.Current.Dispatcher); _calm.Start(); }
         }
         else if (!_running) Wake();
     }
@@ -311,7 +384,7 @@ sealed class Toy : Window
     {
         protected override void OnRender(DrawingContext dc)
         {
-            Origami.Frames++; double f = VisualTreeHelper.GetDpi(this).DpiScaleX, c = t._px / 2.0; dc.PushTransform(new ScaleTransform(1 / f, 1 / f)); dc.DrawEllipse(Ink.Clear, null, new Point(c, c), t.B.R * 1.15, t.B.R * 1.15);
+            Origami.Frames++; double f = VisualTreeHelper.GetDpi(this).DpiScaleX, c = t._px / 2.0; dc.PushTransform(new ScaleTransform(1 / f, 1 / f)); bool up = t.B.Up && !t.B.Ball; if (up) dc.PushClip(new RectangleGeometry(new Rect(0, 0, t._px, c + t.B.R * .3))); /* the title bar below stays clickable */ dc.DrawEllipse(Ink.Clear, null, new Point(c, c), t.B.R * 1.15, t.B.R * 1.15); if (up) dc.Pop();
             if (t.B.Boat) Origami.Boat(dc, new(c, c + t.B.R * .2), BoatLen * t.B.K, t._tilt, Math.Abs(t._side) < .12 ? .12 : t._side, t._now, t._wet, t._tint, t.B.Sea - t.B.Y - t.B.R * .2); else if (t.B.Ball) Origami.Ball(dc, t._skin, t.D.W, t.D.H, t._tint, new(c, c), t.B.R, t._rot); else Origami.Plane(dc, new(c, c), 118 * t.B.K, .44, t._hx, t._hy, t._side, .88 + (t.B.Floor ? 0 : .16 * Math.Sin(t._now * 2.6)), 0, t._tint); dc.Pop();
         }
     }

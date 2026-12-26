@@ -89,6 +89,118 @@ static partial class Demo
         var l = new[] { Fresh("One", 0), Fresh("Two", 1), Fresh("Three", 4) }; foreach (var n in l) App.Notes.Show(n, false); await Wait(200); App.Notes.Clip(l[1], l[0]); App.Notes.Clip(l[2], l[1]); await Wait(400); App.Notes.TakeOff(l[2]); await Wait(500); Ok("one taken off lies beside the rest", l[2].Stack == null && l[2].X != l[1].X && App.Notes.Stack(l[1]).Count == 2 && Shown() == 3); App.Notes.Clip(l[2], App.Notes.Stack(l[1]).First(n => !n.Under)); await Wait(400); App.Notes.Apart(l[2]); await Wait(600); Ok("clip off: all apart, in different places", l.All(n => n.Stack == null && !n.Under) && l.Select(n => n.X).Distinct().Count() == 3 && Shown() == 4); Album("stack.png"); Still(new NotesPage(), "page-notes-stack.png");
     }
 
+    // ───── window edges, all invented; nothing shows on screen ─────
+    static (N.RECT, N.RECT) Desk(int l, int t, int w, int h, int bar) => (new N.RECT { L = l, T = t, R = l + w, B = t + h }, new N.RECT { L = l, T = t, R = l + w, B = t + h - bar });
+    static Ledge Edge(nint id, int l, int y, int w) => new(id, l, l + w, y, l, l + w);
+    static async Task LedgeTest()
+    {
+        await Wait(1); var ramp = Body.Ramp; Body.Ramp = () => (0, 0, 0); List<(N.RECT, N.RECT)> one = [Desk(0, 0, 1920, 1080, 48)]; const double F = 1 / 60.0;
+        void World(List<(N.RECT, N.RECT)> d, params Ledge[] l) { Body.Desks = () => d; Body.World = d; Body.Ledges = l; }
+        Body New(bool ball, double x, double y, double vx, double vy, double k = 1) { var b = new Body { Ball = ball, K = k, R = (ball ? 42 : 46) * k }; b.Place(x, y); b.Throw(vx, vy); return b; }
+        double Foot(Body b) => b.Y + (b.Ball ? b.R : b.R * .3); void Run(Body b, double s, Action each = null) { for (double t = 0; t < s && !b.Gone; t += F) { b.Step(F); each?.Invoke(); } }
+        foreach (double k in new[] { 1, 1.25, 1.5, 2 })
+        {
+            string at = $" at {k * 100:0} %"; World(one, Edge(1, 400, 700, 900)); var b = New(true, 800, 200, 60, 0, k); double top = 0; bool hit = false; Run(b, 12, () => { if (b.VY < -200) hit = true; if (hit) top = Math.Max(top, 700 - Foot(b)); }); Ok($"ball lands on the edge{at}, bounces {top:0} px and rests there", b.Still && b.Up && Math.Abs(Foot(b) - 700) < .01 && top > 60);
+            b = New(false, 1000, 640 - 20 * k, -400, 100, k); Run(b, 20); Ok($"plane glides down onto it{at} and stays", b.Still && b.Up && Math.Abs(Foot(b) - 700) < .01);
+        }
+        // the same feel as on the taskbar
+        World(one); var on = New(true, 300, 1032 - 42 - 300, 250, 0); Run(on, 15); World(one, Edge(1, 0, 700, 1900)); var up = New(true, 300, 700 - 42 - 300, 250, 0); Run(up, 15); Ok($"rolls as far as on the taskbar ({up.X:0} and {on.X:0})", up.Up && Math.Abs(up.X - on.X) < 2);
+        World(one, Edge(1, 400, 700, 500)); var r = New(true, 600, 645, 700, 0); bool rode = false; Run(r, 15, () => rode |= r.Up); Ok("rolls off the end and falls to the taskbar", rode && r.Still && !r.Up && Math.Abs(Foot(r) - 1032) < 1); var pl = New(false, 700, 670, 900, 300); rode = false; Run(pl, 20, () => rode |= pl.Up); Ok("plane slides off the end and glides on", rode && !pl.Up);
+        foreach (bool ball in new[] { true, false }) { var b = New(ball, 640, 900, 0, -1500); bool caught = false, over = false; Run(b, .3, () => { caught |= b.Up; over |= Foot(b) < 690; }); Ok($"{(ball ? "ball" : "plane")} passes from below without a bump", !caught && over); }
+        var side = New(true, 200, 760, 1500, -200); bool stopped = false; Run(side, .5, () => stopped |= side.Up || side.VX < 1000); Ok("comes in from the side below the edge and passes", !stopped && side.X > 700);
+        World(one, Edge(1, 400, 30, 900)); r = New(true, 700, 100, 0, -1500); Run(r, 12); Ok("no room above the edge: falls past it", !r.Up && Math.Abs(Foot(r) - 1032) < 1); World(one, Edge(1, 400, 1040, 900)); r = New(true, 700, 800, 0, 0); Run(r, 12); Ok("an edge behind the taskbar doesn't count", !r.Up && Math.Abs(Foot(r) - 1032) < 1);
+        World(one, Edge(1, 400, 700, 500), Edge(2, 901, 700, 500)); r = New(true, 700, 600, 500, 0); bool second = false, fell = false; Run(r, 15, () => { second |= r.Seat == 2; fell |= Foot(r) > 701; }); Ok("rolls across two windows side by side", second && !fell);
+        World(one, Edge(1, 400, 700, 900)); r = New(true, 700, 700 - 42 + 15, 0, 0); Run(r, 2); Ok("let go with its foot just below the edge: is put on it", r.Up && r.Still); r = New(true, 700, 720, 0, 0); Run(r, 5); Ok("let go in front of the window: falls", !r.Up && Math.Abs(Foot(r) - 1032) < 1);
+
+        // moving windows
+        Body Rest(bool ball, double x = 800) { World(one, Edge(1, 400, 700, 900)); var b = New(ball, x, 640, ball ? 0 : -150, 0); Run(b, 15); return b; }
+        void Move(Body b, double s, Func<double, Ledge[]> where) { for (double t = F; t < s && !b.Gone; t += F) { Body.Shift(where(t), F, [b]); b.Step(F); } }
+        foreach (bool ball in new[] { true, false })
+        {
+            string n = ball ? "ball" : "plane"; for (int fps = 60; fps <= 240; fps *= 2) { var c = Rest(ball); int w = 400; var rn = new Random(5); for (double t = 0; t < 1.5;) { double f = rn.NextDouble() * 2 / fps; t += f; w = 400 + (int)(700 * Math.Floor(Math.Min(t, 1) * 64) / 64); Body.Shift([Edge(1, w, 700, 900)], f, [c]); c.Step(f); } Ok($"{n} rides along at an uneven {fps} pictures a second", c.Up && c.Still && w == 1100); } double Ease(double t, double s) { t = Math.Clamp(t / s, 0, 1); return t * t * (3 - 2 * t); }
+            var b = Rest(ball); double off = b.X - 400, worst = 0; Move(b, 2, t => { if (b.Up) worst = Math.Max(worst, Math.Abs(Foot(b) - Body.Ledges[0].Y) + Math.Abs(b.X - Body.Ledges[0].L - off)); return [Edge(1, 400 + (int)(500 * Ease(t, .7)), 700 - (int)(300 * Ease(t, .7)), 900)]; }); Ok($"{n} rides along with a dragged window (off by {worst:0.00} px)", b.Up && b.Still && worst < .01 && Math.Abs(b.X - 900 - off) < 1);
+            b = Rest(ball); Move(b, 2, t => [Edge(1, 400 + (int)(600 * Math.Floor(Math.Min(t, .6) * 30) / 18), 700, 900)]); Ok($"{n} rides along with a window that moves in little jumps", b.Up && b.Still);
+            b = Rest(ball, 500); bool slid = false; Move(b, 6, t => { slid |= b.Up && !b.Still; return [Edge(1, 400 + (int)Math.Min(t * 7000, 700), 700, 900)]; }); Ok($"{n} slips on a quick jerk ({(b.Up ? "stayed on" : "was thrown off")})", slid || !b.Up);
+            b = Rest(ball); Move(b, .2, t => [Edge(1, 400, 700 - (int)Math.Min(t * 2500, 350), 900)]); double high = 1e9; Move(b, .5, t => { high = Math.Min(high, Foot(b)); return [Edge(1, 400, 700 - 350, 900)]; }); Ok($"{n} hops off when the window stops dead on its way up ({350 - high:0} px)", high < 345);
+            b = Rest(ball); Move(b, .1, t => [Edge(1, 400, 700 + (int)(t * 3000), 900)]); Ok($"{n} is left behind when the window is pulled away below it", !b.Up && Foot(b) < 900);
+            foreach (var (why, then) in new (string, Ledge[])[] { ("closed", []), ("covered there", [new(1, 400, 600, 700, 400, 1300), new(1, 1000, 1300, 700, 400, 1300)]), ("moved somewhere else at once", [Edge(1, 900, 200, 900)]) }) { b = Rest(ball); bool was = b.Up && b.Still; Move(b, 25, _ => [.. then]); Ok($"window {why}: {n} falls on from there", was && !b.Up && (b.Gone || b.Still && Math.Abs(Foot(b) - 1032) < 1)); }
+            b = Rest(ball); double x = b.X; Move(b, 1, t => [Edge(1, 400 - (int)(200 * t), 700, 900 + (int)(200 * t))]); Ok($"{n} stays put when only the window's left side is pulled", b.Up && Math.Abs(b.X - x) < .01);
+            b = Rest(ball); Move(b, 3, t => [Edge(1, 400, Math.Max(-10, 700 - (int)(500 * t)), 900)]); Run(b, 20); Ok($"window pushed against the top of the screen: {n} falls", !b.Up);
+            b = Rest(ball); Move(b, 3, t => [Edge(1, 400, Math.Min(1078, 700 + (int)(300 * t)), 900)]); Run(b, 20); Ok($"window pushed below the taskbar: {n} stays on the taskbar", !b.Up && (b.Gone || Math.Abs(Foot(b) - 1032) < 1));
+        }
+        World(one, Edge(1, 400, 900, 900)); r = New(true, 800, 300, 0, 0); bool got = false; Move(r, 4, t => { got |= r.Up; return [Edge(1, 400, 900 - (int)Math.Min(t * 900, 300), 900)]; }); Ok("a window pushed up under a falling ball catches it", got && r.Up && Math.Abs(Foot(r) - 600) < 1);
+        List<(N.RECT, N.RECT)> two = [Desk(0, 0, 2560, 1440, 60), Desk(2560, 156, 1920, 1080, 48)]; World(two, Edge(1, 2000, 700, 1200)); r = New(true, 2300, 600, 600, 0, 1.25); Run(r, 15); Ok($"a window across two monitors: rolls from one to the other (x {r.X:0})", r.Up && r.Still && r.X > 2600);
+        World(two, Edge(1, 1000, 180, 900)); r = New(true, 1500, 100, 0, 0, 1.25); Run(r, 5); bool there = r.Up; Move(r, 6, t => [Edge(1, 1000 + (int)Math.Min(1700, t * 600), 180, 900)]); Run(r, 9); Ok("dragged past the top corner of a lower monitor: the screen edge holds it back, then it falls", there && !r.Up && r.Still && (Math.Abs(Foot(r) - 1380) < 1 || Math.Abs(Foot(r) - 1188) < 1));
+        World(one, Edge(1, 400, 700, 900)); var still = New(true, 1000, 600, 0, 0); Run(still, 5); r = New(true, 600, 600, 900, 0); double fromX = still.X; for (int i = 0; i < 1500; i++) { r.Step(F); still.Step(F); Body.Bump(r, still, false, false); } Ok($"two balls bump on an edge, the other one rolls on ({still.X - fromX:0} px)", still.X > fromX + 30 && r.Still && still.Still && new[] { r, still }.All(q => Math.Abs(Foot(q) - (q.Up ? 700 : 1032)) < 1));
+        World(one, Edge(1, 400, 700, 900)); r = new Body { Boat = true, R = 46 }; r.Place(800, 300); r.Throw(0, 0); Run(r, 5); Ok("a boat ignores windows", !r.Up && r.Floor && r.Y > 1000);
+
+        // many random throws over windows that keep moving, closing and covering each other
+        foreach (var (name, desks) in new[] { ("this PC's monitors", N.Desks()), ("three side by side", [Desk(-1920, 208, 1920, 1080, 48), Desk(0, 0, 2560, 1440, 60), Desk(2560, 156, 1920, 1080, 48)]), ("one above the other", [Desk(0, 0, 1920, 1080, 0), Desk(300, 1080, 1920, 1080, 48)]), ("single", one) })
+            foreach (bool busy in new[] { false, true })
+            {
+                Body.Ramp = ramp; Body.Desks = () => desks; Body.World = desks; var rnd = new Random(11); int stuck = 0, lost = 0, hang = 0, broken = 0, landed = 0, stayed = 0, left = desks.Min(k => k.Item1.L), right = desks.Max(k => k.Item1.R); double longest = 0;
+                for (int n = 0; n < 1500; n++)
+                {
+                    var wins = Enumerable.Range(1, 5).Select(i => { var (k, _) = desks[rnd.Next(desks.Count)]; return (id: i, x: k.L + rnd.Next(-300, k.W - 200), y: k.T + rnd.Next(-20, k.H), w: rnd.Next(150, 1600), h: rnd.Next(100, 900), vx: rnd.Next(-900, 900), vy: rnd.Next(-500, 500), end: 1 + rnd.NextDouble() * 5); }).ToArray();
+                    Ledge[] Now(double t)      // the first one is in front
+                    {
+                        var all = new List<Ledge>(); var front = new List<(int l, int t, int r, int b)>(); foreach (var w in wins) { if (busy && w.id == 2 && t > w.end) continue; double g = busy && w.id != 3 ? Math.Min(t, w.end) : 0; int x = w.x + (int)(w.vx * g), y = w.y + (int)(w.vy * g), at = x; foreach (var c in front.Where(c => c.t <= y && c.b > y && c.r > x && c.l < x + w.w).OrderBy(c => c.l)) { if (c.l - at >= 8) all.Add(new(w.id, at, c.l, y, x, x + w.w)); at = Math.Max(at, c.r); } if (x + w.w - at >= 8) all.Add(new(w.id, at, x + w.w, y, x, x + w.w)); front.Add((x, y, x + w.w, y + w.h)); } return [.. all];
+                    }
+                    Body.Ledges = Now(0); var (d, _) = desks[rnd.Next(desks.Count)]; var b = New(n % 2 == 0, d.L + 60 + rnd.NextDouble() * (d.W - 120), d.T + 60 + rnd.NextDouble() * (d.H - 200), 0, 0, n % 3 == 0 ? 1.25 : 1); double a = rnd.NextDouble() * 6.28, v = rnd.NextDouble() * rnd.NextDouble() * 7000, t = 0; b.Throw(Math.Cos(a) * v, Math.Sin(a) * v); bool ever = false;
+                    while (t < 60 && !b.Gone && !(b.Still && t > 6.2)) { t += F; if (busy) Body.Shift(Now(t), F, [b]); b.Step(F); ever |= b.Up; if (double.IsNaN(b.X + b.Y)) { broken++; break; } if (b.Ball && (b.X < left - 1 || b.X > right + 1)) { lost++; break; } }
+                    longest = Math.Max(longest, t); if (ever) landed++; if (!b.Still && !b.Gone) stuck++; if (!b.Still) continue; if (b.Up) stayed++; double f = Foot(b); if (!(b.Up ? Body.Ledges.Any(l => l.Id == b.Seat && Math.Abs(l.Y - f) < 1 && b.X >= l.L - 3 && b.X <= l.R + 3) : desks.Any(q => b.X >= q.Item1.L - 1 && b.X <= q.Item1.R + 1 && Math.Abs(f - q.Item2.B) < 3))) hang++;
+                }
+                Ok($"1500 throws, {name}, windows {(busy ? "moving about" : "at rest")}: {landed} landed on one, {stayed} stayed (longest {longest:0} s); stuck {stuck}, lost {lost}, hanging in the air {hang}, broken {broken}", stuck + lost + hang + broken == 0 && landed > 200);
+            }
+        Body.Desks = N.Desks; Body.World = N.Desks(); Body.Ledges = [];
+
+        // what it costs; this only reads where the open windows are
+        var sw = new System.Diagnostics.Stopwatch(); var ms = new List<double>(); int count = 0; for (int i = 0; i < 600; i++) { sw.Restart(); count = N.Ledges().Length; ms.Add(sw.Elapsed.TotalMilliseconds); if (i % 20 == 0) await Wait(1); } ms.Sort(); _log.AppendLine($"      looking up the window edges ({count} right now): {ms[300]:0.000} ms, 99 of 100 under {ms[593]:0.000} ms, longest {ms[^1]:0.000} ms"); Ok("looking up the window edges takes well under a frame", ms[300] < 2);
+        var lots = Enumerable.Range(1, 40).Select(i => Edge(i, i * 40, 100 + i * 20, 600)).ToArray(); Body.Ledges = lots; var ten = Enumerable.Range(0, 10).Select(i => New(i % 2 == 0, 200 + i * 120, 100, 300, 0)).ToList(); sw.Restart(); for (int i = 0; i < 1000; i++) { Body.Shift([.. lots], F, ten); foreach (var b in ten) b.Step(F); } _log.AppendLine($"      moving 10 papers over 40 edges: {sw.Elapsed.TotalMilliseconds / 1000:0.000} ms a frame"); Body.Ledges = [];
+        await RealWindows();
+    }
+    /// <summary>Real windows of a second process and real papers, all on a pretend monitor far outside the screen, so nobody sees them.</summary>
+    static async Task RealWindows()
+    {
+        var v = System.Windows.Forms.SystemInformation.VirtualScreen; int X = v.Right + 3000; List<(N.RECT, N.RECT)> desk = [Desk(X, 0, 1920, 1080, 48)]; var ramp = Body.Ramp; Body.Ramp = () => (0, 0, 0); Body.Desks = () => desk; Body.World = desk;
+        int looks = 0; double spent = 0, worst = 0; Toy.Windows = () => { var t = System.Diagnostics.Stopwatch.StartNew(); var l = N.Ledges(); double ms = t.Elapsed.TotalMilliseconds; looks++; spent += ms; worst = Math.Max(worst, ms); return l; };
+        var info = new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath) { RedirectStandardInput = true, UseShellExecute = false }; foreach (var a in new[] { "--demo", _dir, "frames" }) info.ArgumentList.Add(a); info.Environment["DOGEAR_DATA"] = Path.Combine(_dir, "data-frames"); using var other = System.Diagnostics.Process.Start(info); void Tell(string s) { other.StandardInput.WriteLine(s); other.StandardInput.Flush(); }
+        Ledge[] Mine() => N.Ledges().Where(l => l.L >= X && l.R <= X + 1920).ToArray(); var me = System.Diagnostics.Process.GetCurrentProcess(); int frames = 0; double last = 0, gap = 0, off = 0; Toy ball = null, plane = null; var clock = System.Diagnostics.Stopwatch.StartNew();
+        void Count(object s, EventArgs e) { double t = clock.Elapsed.TotalMilliseconds; if (t - last < 1) return; frames++; if (last > 0) gap = Math.Max(gap, t - last); last = t; if (ball?.B.Up == true) { var l = Mine(); if (l.Length > 0) off = Math.Max(off, Math.Abs(ball.B.Y + ball.B.R - l[0].Y)); } }
+        async Task Cost(string what, int ms) { looks = 0; spent = worst = 0; me.Refresh(); var c0 = me.TotalProcessorTime; double t0 = clock.Elapsed.TotalMilliseconds; await Wait(ms); me.Refresh(); double t = clock.Elapsed.TotalMilliseconds - t0; _log.AppendLine($"      {what}: {(me.TotalProcessorTime - c0).TotalMilliseconds / t * 100:0.0} % of one core, {looks * 1000 / t:0} looks a second" + (looks > 0 ? $" ({spent / looks:0.00} ms each, longest {worst:0.00})" : "")); }
+        async Task Until(Func<bool> done, int ms) { for (int i = 0; i < ms / 15 && !done(); i++) await Wait(15); }
+        try
+        {
+            Tell($"a {X + 400} 500 900 400"); await Until(() => Mine().Length == 1, 8000); var e = Mine(); Ok($"finds the visible edge of a real window ({(e.Length > 0 ? $"{e[0].L - X} to {e[0].R - X}, height {e[0].Y}" : "none")})", e.Length == 1 && Math.Abs(e[0].L - X - 400) < 12 && Math.Abs(e[0].R - X - 1300) < 12 && Math.Abs(e[0].Y - 500) < 12);
+            Tell($"b {X + 700} 400 200 300"); await Until(() => Mine().Count(l => l.Id == e[0].Id) == 2, 3000); Ok("a window in front takes its part out of the edge", Mine().Count(l => l.Id == e[0].Id) == 2); Tell("hide b"); await Until(() => Mine().Length == 1, 3000); Ok("and gives it back", Mine().Length == 1);
+            await Cost("no paper", 2500); Ok("without paper nothing is looked up", looks == 0);
+            Toy Make(bool b, double x) { var d = Fresh("x", 2); return new Toy(d, b, Ink.Paper(270, 260, 1, NoteWindow.Tints[2], true, 26, 624, 11), 1, X + x, 300, boat: false); } ball = Make(true, 1150); plane = Make(false, 500); var look = Toy.Windows; foreach (bool with in new[] { false, false, true }) { Toy.Windows = with ? look : () => []; ball.Hold(() => (X + 1150, 300), false); plane.Hold(() => (X + 500, 300), false); await Wait(150); ball.LetGo(); plane.LetGo(); await Cost(with ? "both flying" : "both flying, without looking at windows", 900); } await Until(() => ball.B.Still && plane.B.Still, 9000); Ok("ball and plane come to rest on the real window", ball.B.Up && plane.B.Up); await Wait(700);
+            for (int i = 0; i < 4; i++) { await Cost("both at rest on a window", 2500); if (looks <= 15) break; } Ok("at rest it looks at most six times a second (a little more while the window in front changes)", looks <= 15);
+            var pic = (Visual)plane.Content; double dpi = VisualTreeHelper.GetDpi(pic).DpiScaleX, mid = plane.ActualWidth / 2; bool Hit(double y) => VisualTreeHelper.HitTest(pic, new Point(mid, mid + y / dpi)) != null; Ok("the plane can be grabbed, the title bar below it stays free", Hit(0) && Hit(-30) && !Hit(plane.B.R * .3 + 12));
+            CompositionTarget.Rendering += Count; frames = 0; last = gap = off = 0; double x0 = ball.B.X; Tell("drag"); await Wait(100); Tell("glide 500 -200 1500"); await Cost("dragging that window", 1500); double fps = frames / 1.6, lag = off; await Wait(300); CompositionTarget.Rendering -= Count; Ok($"both ride along ({ball.B.X - x0:0} px; {fps:0} frames a second, longest gap {gap:0} ms, never more than {lag:0.0} px behind)", ball.B.Up && plane.B.Up && Math.Abs(ball.B.X - x0 - 500) < 3);
+            Tell("drop"); await Wait(900); x0 = ball.B.X; Tell("glide -300 0 800"); await Wait(1500); Ok("also when a window moves without being dragged", ball.B.Up && Math.Abs(ball.B.X - x0 + 300) < 3); await Until(() => ball.B.Still, 3000); await Wait(700);
+            var at = Mine()[0]; Tell($"b {(int)ball.B.X - 100} {at.Y - 100} 200 300"); await Until(() => !ball.B.Up, 2000); Ok("a window over the ball: it falls, the plane stays", !ball.B.Up && plane.B.Up); await Until(() => ball.B.Still, 9000); Ok("down to the taskbar", ball.B.Still && Math.Abs(ball.B.Y + ball.B.R - 1032) < 2); Tell("hide a"); await Until(() => !plane.B.Up, 2000); Ok("window closed: the plane flies on", !plane.B.Up);
+            plane.Vanish(); await Wait(900); await Cost("ball at rest on the taskbar", 2500); Ok("on the taskbar nothing is looked up", looks == 0);
+            Tell("show a"); await Wait(200); ball.Hold(() => (X + 800, 200), false); await Wait(200); ball.LetGo(); await Until(() => ball.B.Still, 9000); Ok("picked up and let go above the window again: lands on it", ball.B.Up && ball.B.Still); ball.Unfold(); await Wait(500); looks = 0; await Wait(600); Ok("unfolded from there; nothing is looked up any more", Toy.All.Count == 0 && looks == 0);
+        }
+        finally { try { Tell("quit"); if (!other.WaitForExit(3000)) other.Kill(); } catch (Exception e) { _log.AppendLine("      helper: " + e.Message); } foreach (var t in Toy.All.ToList()) t.Vanish(); Toy.Windows = () => []; Body.Ramp = ramp; Body.Desks = N.Desks; Body.World = N.Desks(); Body.Ledges = []; }
+    }
+    sealed class Quiet : System.Windows.Forms.Form { protected override bool ShowWithoutActivation => true; }
+    [DllImport("user32")] static extern void NotifyWinEvent(uint ev, nint h, int obj, int child);
+    /// <summary>The second process of the test above: two plain windows that do what they are told. Without orders it ends.</summary>
+    static async Task FramesTest()
+    {
+        System.Windows.Forms.Form Make() => new Quiet { ShowInTaskbar = false, StartPosition = System.Windows.Forms.FormStartPosition.Manual }; var a = Make(); var b = Make(); var read = Console.In; if (!Console.IsInputRedirected) return;
+        void Put(System.Windows.Forms.Form f, int x, int y, int w, int h) { if (x < System.Windows.Forms.SystemInformation.VirtualScreen.Right + 100) return; if (!f.Visible) { f.Location = new(x, y); f.Show(); } N.SetWindowPos(f.Handle, 0, x, y, w, h, 0x10); }
+        while (await Task.Run(read.ReadLine).WaitAsync(TimeSpan.FromSeconds(60)) is { } line && line != "quit")
+        {
+            var p = line.Split(' '); int I(int i) => int.Parse(p[i]); var f = p[^1] == "b" || p[0] == "b" ? b : a;
+            if (p[0] is "a" or "b") Put(f, I(1), I(2), I(3), I(4)); else if (p[0] == "hide") f.Hide(); else if (p[0] == "show") f.Show(); else if (p[0] == "drag") NotifyWinEvent(0xA, a.Handle, 0, 0); else if (p[0] == "drop") NotifyWinEvent(0xB, a.Handle, 0, 0);
+            else if (p[0] == "glide") { int x = a.Left, y = a.Top; var t = System.Diagnostics.Stopwatch.StartNew(); for (double q = 0; q < 1;) { q = Math.Min(1, t.Elapsed.TotalMilliseconds / I(3)); double s = q * q * (3 - 2 * q); N.SetWindowPos(a.Handle, 0, x + (int)(I(1) * s), y + (int)(I(2) * s), 0, 0, 0x1 | 0x4 | 0x10); await Wait(4); } }
+        }
+        a.Close(); b.Close();
+    }
+
     static async Task BoatTest()
     {
         var (m, s, _) = App.Corner.Where; var d = Fresh("Groceries\nolive oil\n2 lemons\nbread (the dark one)\nand something nice\nfor Saturday", 1); var w = App.Notes.Show(d, false); await Wait(250); int hx = 0, hy = 0; void At(double p) { hx = d.X + (int)(135 * s); hy = d.Y + (int)((3 + 143 * p) * s); } At(0); w.Boat(() => (hx, hy), hx, hy); foreach (var p in new[] { .2, .42, .6, .78, .93 }) { At(p); await Wait(420); Snap(w); } w.Release(); await Wait(900); Ok("let go early and it opens up again", d.Deleted == null && Toy.All.Count == 0 && w.IsVisible); Snap(w);

@@ -63,6 +63,7 @@ static unsafe class N
     [DllImport("user32")] public static extern bool AddClipboardFormatListener(nint h);
     [DllImport("user32")] public static extern nint GetClipboardOwner();
     [DllImport("user32")] public static extern nint SetWinEventHook(uint a, uint b, nint mod, WinEventProc p, uint pid, uint tid, uint f);
+    [DllImport("user32")] public static extern bool UnhookWinEvent(nint h);
     [DllImport("user32")] public static extern bool DestroyIcon(nint h);
     [DllImport("kernel32")] public static extern uint SetThreadExecutionState(uint f);
     [DllImport("dwmapi")] public static extern int DwmFlush();
@@ -210,6 +211,23 @@ static unsafe class N
     {
         if (_trays.TryGetValue((m.L, m.T), out var t) && IsWindowVisible(t)) return t; nint found = 0;
         EnumWindows((h, _) => { if (Class(h) is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd" && IsWindowVisible(h) && GetWindowRect(h, out var r) && r.L >= m.L - 4 && r.R <= m.R + 4 && r.B <= m.B + 80 && r.T > (m.T + m.B) / 2) { found = h; return false; } return true; }, 0); if (found != 0) _trays[(m.L, m.T)] = found; return found;
+    }
+    [DllImport("user32")] static extern bool IsIconic(nint h); [DllImport("user32")] static extern bool IsZoomed(nint h); [DllImport("user32")] static extern bool GetLayeredWindowAttributes(nint h, out uint key, out byte alpha, out uint f); [DllImport("dwmapi")] static extern int DwmGetWindowAttribute(nint h, int a, out RECT v, int cb);
+    /// <summary>The parts of the top edges of open windows that can be seen. Reads only positions and states, never titles or contents.</summary>
+    public static Ledge[] Ledges()
+    {
+        var found = new List<Ledge>(); var front = new List<RECT>(); uint me = (uint)Environment.ProcessId;
+        EnumWindows((h, _) =>      // from the front to the back
+        {
+            if (!IsWindowVisible(h) || IsIconic(h)) return true; long ex = GetWindowLongPtrW(h, -20), style = GetWindowLongPtrW(h, -16); if ((ex & 0x080000A0) != 0 || Pid(h) == me) return true;      // click-through, tool windows (also the desktop and the taskbar) and overlays that never get the focus
+            bool frame = (style & 0xC40000) != 0; if ((ex & 0x80000) != 0 && (!frame || GetLayeredWindowAttributes(h, out var _, out var alpha, out var f) && (f & 2) != 0 && alpha == 0)) return true;      // may be see-through
+            if (DwmGetWindowAttribute(h, 14, out int cloaked, 4) == 0 && cloaked != 0) return true; if (DwmGetWindowAttribute(h, 9, out RECT r, 16) != 0 && !GetWindowRect(h, out r) || r.W <= 0 || r.H <= 0) return true;
+            if (frame && !IsZoomed(h))
+            {
+                int x = r.L; foreach (var c in front.Where(c => c.T <= r.T && c.B > r.T && c.R > r.L && c.L < r.R).OrderBy(c => c.L)) { if (c.L - x >= 8) found.Add(new(h, x, c.L, r.T, r.L, r.R)); x = Math.Max(x, c.R); } if (r.R - x >= 8) found.Add(new(h, x, r.R, r.T, r.L, r.R));
+            }
+            front.Add(r); return true;
+        }, 0); return found.ToArray();
     }
     public static bool IsTopmost(nint h) => (GetWindowLongPtrW(h, -20) & 8) != 0;
     /// <summary>Is a somewhere above b in the pile of windows?</summary>
