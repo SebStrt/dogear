@@ -6,7 +6,7 @@ A pretend Windows desktop with Dogear installed, in `promo/website/site/`. Built
 - The site is itself a demo: visitors pull the corner, pick colours and drag files. An earlier hand-drawn page was too cartoony.
 - Text is plain and factual, in British spelling: no slogans, no cute asides.
 - Handwriting only inside Dogear's own page and notes: Ink Free where it exists, Architects Daughter everywhere else. Its licence `site/fonts/OFL.txt` must stay next to the font.
-- "Get Dogear" says there is no download yet. Change it when there is one.
+- "Get Dogear" links to the latest release on GitHub.
 - Sketch bigger changes first, then build after a clear go.
 
 ## How it is made
