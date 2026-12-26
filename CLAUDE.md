@@ -11,7 +11,7 @@ Read the notes for the area you work on before you start:
 | Videos, promotion, anything private | `promo/` | `private/promo.md`, `private/notes.md` (only on the owner's PC) |
 
 ## Decisions
-- Dogear goes fully public on GitHub, with its code. The licence is MIT, the repository is https://github.com/SebStrt/dogear. Still open: the website's address.
+- Dogear goes fully public on GitHub, with its code. The licence is MIT, the repository is https://github.com/SebStrt/dogear. The website is https://sebstrt.github.io/dogear/.
 - The download is one small zip that needs Microsoft's .NET 10 Desktop Runtime; no version with .NET included (26 December 2026).
 - Convert stays an optional extra: never build it in or bundle it.
 - The app stays offline, except for the Notion link the user sets up.
@@ -39,4 +39,4 @@ If you were given a task:
 - Do that task only. Report anything else you notice instead of fixing it.
 - Check `git status` first. Changes you didn't make belong to someone else: leave them alone and say so.
 - Finish by updating the notes if something in them changed, committing only your own files with a short message, and reporting what changed, what you tested and what you didn't.
-- Never push.
+- Never push. Pushing to `main` puts changes in `promo/website/site` online within minutes, so only the orchestrator does it, with the owner's OK.

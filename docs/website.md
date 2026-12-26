@@ -1,6 +1,6 @@
 # The website
 
-A pretend Windows desktop with Dogear installed, in `promo/website/site/`. Built 26 December 2026. It is not online.
+A pretend Windows desktop with Dogear installed, in `promo/website/site/`. Built 26 December 2026. It is online at https://sebstrt.github.io/dogear/: `.github/workflows/website.yml` publishes it whenever a push to `main` changes that folder.
 
 ## What was decided
 - The site is itself a demo: visitors pull the corner, pick colours and drag files. An earlier hand-drawn page was too cartoony.

@@ -2,6 +2,8 @@
 
 Peel the bottom right corner of your rightmost monitor. Inspired by [Veylit](https://github.com/code-savan/veylit) for macOS; written from scratch for Windows.
 
+**[Try it in your browser](https://sebstrt.github.io/dogear/)**, on a pretend desktop.
+
 ## Download
 Get `Dogear-1.0.0.zip` from the [latest release](https://github.com/SebStrt/dogear/releases/latest), unpack it into a folder where it can stay and open `Dogear.exe`.
 
