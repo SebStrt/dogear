@@ -45,7 +45,7 @@ A Windows take on the macOS notch app [Veylit](https://github.com/code-savan/vey
 | `Services/Reader.cs` | Copies text from the screen: dimmed sheets, box, Windows text recognition |
 | `Services/Dropper.cs` | Colour picker: sheets, magnifier, recent colours, paint blots |
 | `App.cs`, `Store.cs`, `Native.cs` | Start-up, tray, shortcuts; encrypted storage; Win32 calls |
-| `Demo.cs`, `DemoMore.cs`, `tools/` | Self-tests |
+| `Demo.cs`, `DemoMore.cs`, `tools/` | Self-tests; `release.ps1` makes the download |
 
 User data and `log.txt` are in `%LOCALAPPDATA%\Dogear`. The `.dat` files are encrypted (DPAPI). Don't delete them: they hold the user's real notes.
 
@@ -68,6 +68,19 @@ explorer.exe "<project folder>\app\Dogear.exe"
 - `--demo <folder> convert`, `word`, `colours` and `text` test those features. Never run `colours` or `text` at the same time as `screen`, which covers what they look at.
 - `--demo <folder> drag` drags a text box with the real mouse on each monitor. Warn the user first, and run it alone. It is not part of `tools/test.sh`. Move with `Demo.Glide`, never `SetCursorPos`: after a jump the next click gets swallowed on this PC (probably by LittleBigMouse).
 - More self-test parts: `Dogear.exe --demo <folder> bt` (Bluetooth timing) and `dpi` (a note dragged to the main monitor).
+
+### Making the download
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\release.ps1
+```
+- Makes `dist\Dogear-<version>.zip` (6.3 MB) and a `.sha256` file next to it, in a few seconds. `dist` is not in git. Nothing is uploaded, and `app` and a running Dogear are left alone.
+- It builds the last **commit** in a temporary folder and warns if there are uncommitted changes. The same commit gives the same zip again. Raise `<Version>` in `Dogear.csproj` first, or the old zip is overwritten.
+- It stops without making anything if the user name, the project path, or git's name or email is in a packed file (plain text or UTF-16), or if the build holds other files than the list at the top of the script. `PathMap` in `Dogear.csproj` keeps the path out of every Release build.
+- The `README.txt` in the zip comes from `tools/release-README.txt`; `{version}` is filled in. Keep it in step with the app.
+- The zip needs Microsoft's .NET 10 Desktop Runtime. A version with .NET included would be about 71 MB (estimated) and can't be built here yet: it needs `Microsoft.NETCore.App.Runtime.win-x64` and `Microsoft.WindowsDesktop.App.Runtime.win-x64` 10.0.15 from nuget.org, 40 and 39 MB. Build it with `-p:DisableTransitiveFrameworkReferenceDownloads=true`, or it wants the ASP.NET one too (13 MB).
+- **Trying the zip next to the running Dogear:** a second normal start only opens the corner of the first and ends, whatever `DOGEAR_DATA` says. `--quit` also reaches whichever Dogear is running. So a real start needs the user's Dogear closed (ask first). If "Start with Windows" is on, a copy started normally also points that entry at itself; starting the real app again puts it right.
+- `--demo` runs do work side by side; `calc`, `shelf`, `notion` and `convert` show nothing on screen. `DOGEAR_EXE=<path>` makes `tools/test.sh` test another copy.
+- To see what happens without .NET: set `DOTNET_ROOT` and `DOTNET_ROOT_X64` to an empty folder and `DOTNET_DISABLE_GUI_ERRORS=1`, and start `Dogear.exe --icon <file>`, which never gets as far as a second Dogear.
 
 ## Tested
 - **By the user:** opening, clipboard and new note shortcuts; song display and buttons; switching sound output; connecting and disconnecting Bluetooth headphones.
