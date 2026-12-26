@@ -60,6 +60,12 @@ If you skipped step 1, this command removes the leftover start-up entry:
 reg delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v Dogear /f
 
 
+Licence
+Dogear is free and open source under the MIT licence (LICENSE.txt). The two
+Microsoft files in this folder have their own terms (THIRD-PARTY.txt).
+Code, new versions and problems: https://github.com/SebStrt/dogear
+
+
 Credit
 The idea comes from Veylit for macOS: https://github.com/code-savan/veylit
 Dogear was written from scratch for Windows and is not connected to it.

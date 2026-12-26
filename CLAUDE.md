@@ -11,7 +11,7 @@ Read the notes for the area you work on before you start:
 | Videos, promotion, anything private | `promo/` | `private/promo.md`, `private/notes.md` (only on the owner's PC) |
 
 ## Decisions
-- Dogear goes fully public on GitHub, with its code. Still open: the licence, and the final name and domain.
+- Dogear goes fully public on GitHub, with its code. The licence is MIT, the repository is https://github.com/SebStrt/dogear. Still open: the website's address.
 - The download is one small zip that needs Microsoft's .NET 10 Desktop Runtime; no version with .NET included (26 December 2026).
 - Convert stays an optional extra: never build it in or bundle it.
 - The app stays offline, except for the Notion link the user sets up.

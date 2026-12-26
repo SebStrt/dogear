@@ -2,6 +2,14 @@
 
 Peel the bottom right corner of your rightmost monitor. Inspired by [Veylit](https://github.com/code-savan/veylit) for macOS; written from scratch for Windows.
 
+## Download
+Get `Dogear-1.0.0.zip` from the [latest release](https://github.com/SebStrt/dogear/releases/latest), unpack it into a folder where it can stay and open `Dogear.exe`.
+
+- It needs Microsoft's [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) (x64). If that is missing, Windows shows a message with a link.
+- Dogear isn't signed, so Windows will probably warn you the first time. If you trust this page, choose **More info**, then **Run anyway**.
+- So far it has only run on one Windows 11 PC. Windows 10 (version 2004 and later) is untested.
+
+## What it does
 | Do this | Get this |
 |---|---|
 | Pull the corner and let go | The page folds down into a square with your tools |
@@ -51,3 +59,6 @@ All notes appear as coloured cards in a four-column grid on one Notion page, and
 | Same note edited on both sides | Both versions are kept |
 
 Build: `dotnet publish -c Release -o app`. Self-test: `app\Dogear.exe --demo <folder> screen` (or `logic`).
+
+## Licence
+[MIT](LICENSE). The download also holds two files by Microsoft with their own terms, see [THIRD-PARTY.txt](THIRD-PARTY.txt). The website uses the font Architects Daughter under the [SIL Open Font License](promo/website/site/fonts/OFL.txt).

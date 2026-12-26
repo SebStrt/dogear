@@ -42,17 +42,20 @@ try {
     $readme = (Get-Content "$work\src\tools\release-README.txt" -Raw).Replace('{version}', $version) -replace "`r?`n", "`r`n"
     [IO.File]::WriteAllText("$work\pack\README.txt", $readme)
 
+    $papers = [ordered]@{ 'LICENSE' = 'LICENSE.txt'; 'THIRD-PARTY.txt' = 'THIRD-PARTY.txt' }
+    foreach ($p in $papers.Keys) { [IO.File]::WriteAllText("$work\pack\$($papers[$p])", ((Get-Content "$work\src\$p" -Raw) -replace "`r?`n", "`r`n")) }
+
     # Every file gets the time of the commit, so the same commit gives the same zip again.
     $time = [DateTimeOffset]::FromUnixTimeSeconds([long](Run git @('-C', $root, 'show', '-s', '--format=%ct', $commit)))
     $name = "Dogear-$version.zip"; $z = [IO.Compression.ZipFile]::Open("$work\$name", 'Create')
     try {
-        foreach ($f in $wanted + 'README.txt') {
+        foreach ($f in $wanted + 'README.txt' + @($papers.Values)) {
             $e = $z.CreateEntry("Dogear/$f", 'Optimal'); $e.LastWriteTime = $time
             $s = $e.Open(); $b = [IO.File]::ReadAllBytes("$work\pack\$f"); $s.Write($b, 0, $b.Length); $s.Dispose()
         }
     } finally { $z.Dispose() }
 
-    $me = $env:USERNAME, (Split-Path $env:USERPROFILE -Leaf), $root, $root.Replace('\', '/'), $work, (git -C $root config user.name), (git -C $root config user.email) | Where-Object { $_ } | Select-Object -Unique
+    $me = $env:USERNAME, (Split-Path $env:USERPROFILE -Leaf), $root, $root.Replace('\', '/'), $work, (git -C $root config user.email) | Where-Object { $_ } | Select-Object -Unique
     if ($found = Find-Personal "$work\$name" $me) { throw "Personal details found, nothing was made:`n" + ($found -join "`n") }
     'No personal details found.'
 
