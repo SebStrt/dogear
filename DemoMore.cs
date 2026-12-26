@@ -243,6 +243,42 @@ static partial class Demo
         finally { CompositionTarget.Rendering -= load; }
     }
 
+    // ───── clicks on papers, on the way a real one takes: first the mouse hook, then the window under the pointer ─────
+    [DllImport("user32")] static extern bool PostMessageW(nint h, uint m, nint w, nint l);
+    static async Task ClickTest()
+    {
+        int X = System.Windows.Forms.SystemInformation.VirtualScreen.Right + 3000; List<(N.RECT, N.RECT)> desk = [Desk(X, 0, 1920, 1080, 48)]; var ramp = Body.Ramp; Body.Ramp = () => (0, 0, 0); Body.Desks = () => desk; Body.World = desk; Toy.Windows = () => [Edge(1, X + 200, 600, 1000)];
+        var hook = new MouseHook { Down = (_, _) => false, Up = (_, _) => false, Move = (_, _) => { } }; int px = 0, py = 0; bool down = false, ate = false; Toy.Pointer = () => (px, py); Toy.Button = () => down; Toy.ClickAt = () => new N.POINT { X = px, Y = py };
+        unsafe bool Hook(uint msg) { var m = new N.MSLL { pt = new N.POINT { X = px, Y = py }, time = (uint)Environment.TickCount }; return hook.Proc(0, (nint)msg, (nint)(&m)) == 1; }
+        async Task Press(bool on) { ate = await Task.Run(() => Hook(on ? 0x201u : 0x202u)); if (!ate) { down = on; nint h = N.WindowFromPoint(new N.POINT { X = px, Y = py }); if (N.Pid(h) == (uint)Environment.ProcessId) PostMessageW(h, on ? 0x201u : 0x202u, 0, 0); } }
+        async Task Click() { await Press(true); await Wait(50); await Press(false); } void At(Toy t, double dx = 0, double dy = 0) { px = (int)(t.B.X + dx); py = (int)(t.B.Y + dy); }
+        try
+        {
+            foreach (string what in new[] { "plane", "ball", "boat" })
+            {
+                NoteData d = null; Toy t = null; void Make(double x, double y) { d = Fresh(what, 2); d.Deleted = DateTime.Now; t = new Toy(d, what == "ball", Ink.Paper(270, 260, 1, NoteWindow.Tints[2], true, 26, 624, 11), 1, X + x, y, boat: what == "boat"); } async Task Till(Func<bool> f, int ms = 6000) { for (int i = 0; i < ms / 15 && !f(); i++) await Wait(15); }
+                bool back() => d.Deleted == null && Toy.All.Count == 0; async Task Away() { if (d.Deleted == null) App.Notes.Show(d, false).Close(); foreach (var o in Toy.All.ToList()) o.Vanish(); await Wait(260); } bool boat = what == "boat"; double dy = boat ? -10 : 0;
+                foreach (string place in boat ? new[] { "the taskbar" } : new[] { "the taskbar", "a window" })
+                {
+                    Make(place == "a window" ? 800 : 1500, place == "a window" ? 540 : 960); t.Fling(0, 0); await Till(() => boat ? t.B.Floor && t.B.Splash < .1 : t.B.Still); bool on = boat ? t.B.Floor : t.B.Still && t.B.Up == (place == "a window"); double x0 = t.B.X, y0 = t.B.Y;
+                    At(t, 9, dy); await Click(); await Wait(700); Ok($"{what} on {place}: a click leaves it there (moved {t.B.X - x0:0.0}, {t.B.Y - y0:0.0} px{(on ? "" : ", but it never came to rest")})", on && d.Deleted != null && (boat ? t.B.Floor && Math.Abs(t.B.X - x0) < 60 && Math.Abs(t.B.Y - y0) < 6 : t.B.Still && t.B.X == x0 && t.B.Y == y0));
+                    At(t, 9, dy); await Click(); px += 3; await Wait(110); await Click(); await Wait(350); Ok($"{what} on {place}: double-click unfolds it", back()); await Away();
+                }
+                foreach (var (how, vx, vy, gap) in new[] { ("flying", 900, -500, 120), ("flying, slow second click", -700, -300, 330) })
+                {
+                    Make(900, 420); t.Fling(vx, vy); await Wait(130); bool flies = !t.B.Still && !t.B.Floor; At(t, what == "plane" ? -40 : -20, 10); double x0 = t.B.X, y0 = t.B.Y; await Press(true); bool hooked = ate; await Wait(50); double jump = Math.Abs(t.B.X - x0) + Math.Abs(t.B.Y - y0); bool caught = t.Held; await Press(false); await Wait(gap); await Click(); await Wait(350);
+                    Ok($"{what} {how}: the hook catches it where it is ({jump:0} px off), double-click unfolds it", flies && hooked && caught && jump < 45 && back()); await Away();
+                }
+                if (what == "ball") { Make(300, 985); t.Fling(500, 0); await Till(() => t.B.Floor); await Wait(100); At(t, 5, 5); await Click(); await Wait(100); await Click(); await Wait(350); Ok("ball rolling: double-click unfolds it", back()); await Away(); }
+                // dragged for real
+                Make(1500, 960); t.Fling(0, 0); await Till(() => boat ? t.B.Floor && t.B.Splash < .1 : t.B.Still); At(t, 9, dy); double gx = t.B.X - px, far = 0; await Press(true); await Wait(40); bool grabbed = t.Held; for (int i = 0; i < 40; i++) { px -= 3; py -= 8; await Wait(12); if (i > 5) far = Math.Max(far, Math.Abs(t.B.X - px - gx)); } await Wait(150); await Press(false); await Wait(60); double lx = t.B.X, ly = t.B.Y; bool free = !t.Held; await Wait(400);
+                Ok($"{what}: a gentle drag carries it along ({far:0} px behind) and it {(what == "plane" ? $"glides off ({t.B.X - lx:0} px)" : "drops")}", grabbed && free && far < 12 && (what == "plane" ? Math.Abs(t.B.X - lx) > 50 : t.B.Y > ly + 100)); At(t); await Click(); await Wait(300); Ok($"{what}: one click right after a drag doesn't unfold it", d.Deleted != null); await Till(() => !Toy.All.Contains(t) || (boat ? t.B.Floor : t.B.Still)); await Wait(500);
+                if (Toy.All.Contains(t)) { At(t, 5, dy); await Press(true); for (int i = 0; i < 8; i++) { px -= 20; py -= 12; await Wait(10); } await Press(false); await Wait(20); Ok($"{what}: a flick throws it ({t.B.VX:0} px/s)", !t.Held && t.B.VX < -700); } await Away();
+            }
+        }
+        finally { Toy.Pointer = () => { N.GetCursorPos(out var c); return (c.X, c.Y); }; Toy.Button = N.LeftDown; Toy.ClickAt = N.ClickPos; foreach (var t in Toy.All.ToList()) t.Vanish(); Toy.Windows = () => []; Body.Ramp = ramp; Body.Desks = N.Desks; Body.World = N.Desks(); }
+    }
+
     static async Task BoatTest()
     {
         var (m, s, _) = App.Corner.Where; var d = Fresh("Groceries\nolive oil\n2 lemons\nbread (the dark one)\nand something nice\nfor Saturday", 1); var w = App.Notes.Show(d, false); await Wait(250); int hx = 0, hy = 0; void At(double p) { hx = d.X + (int)(135 * s); hy = d.Y + (int)((3 + 143 * p) * s); } At(0); w.Boat(() => (hx, hy), hx, hy); foreach (var p in new[] { .2, .42, .6, .78, .93 }) { At(p); await Wait(420); Snap(w); } w.Release(); await Wait(900); Ok("let go early and it opens up again", d.Deleted == null && Toy.All.Count == 0 && w.IsVisible); Snap(w);

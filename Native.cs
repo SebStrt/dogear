@@ -30,6 +30,7 @@ static unsafe class N
     [DllImport("user32")] static extern uint GetMessagePos();
     /// <summary>Where the pointer was when the click being handled happened. GetCursorPos is already further on in a quick drag.</summary>
     public static POINT ClickPos() { uint p = GetMessagePos(); return new POINT { X = (short)p, Y = (short)(p >> 16) }; }
+    [DllImport("user32")] static extern int GetMessageTime(); public static int ClickTime() => GetMessageTime();
     [DllImport("user32")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32")] static extern bool GetLastInputInfo(ref LASTINPUT l); struct LASTINPUT { public uint Size, Time; }
     [DllImport("user32")] static extern void mouse_event(uint f, int x, int y, uint d, nint e);

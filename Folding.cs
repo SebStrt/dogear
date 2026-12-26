@@ -271,31 +271,43 @@ sealed class Toy : Window
         _look = new Look(this) { Effect = new DropShadowEffect { BlurRadius = 14, ShadowDepth = 4, Opacity = .5, Direction = 270 } }; Content = _look; ToolTip = ball ? "Throw it, or double-click to smooth it out" : "Throw it, or double-click to unfold it"; ToolTipService.SetInitialShowDelay(this, 900);
         _h = new WindowInteropHelper(this).EnsureHandle(); N.ExStyle(_h, 0x80, true); ApplyPrivacy();
         // Straight from Windows: WPF looks up what was clicked from an older position and misses anything that flies.
-        HwndSource.FromHwnd(_h).AddHook((nint h, int msg, nint w, nint l, ref bool handled) => { if (msg == 0x201) { handled = true; Pressed(N.ClickPos()); } else if (msg == 0x202) { handled = true; if (_real) LetGo(); } return 0; });
+        HwndSource.FromHwnd(_h).AddHook((nint h, int msg, nint w, nint l, ref bool handled) => { if (msg is 0x201 or 0x203) { handled = true; Pressed(ClickAt(), N.ClickTime(), false); } else if (msg == 0x202) { handled = true; if (_real) LetGo(); } return 0; });
         MouseRightButtonUp += (_, _) => Vanish(); DpiChanged += (_, _) => Dispatcher.BeginInvoke(() => { if (!_leaving) { Move(); _look.InvalidateVisual(); } });
         All.Add(this); foreach (var old in All.Where(t => !t.Held && t != this && !t._leaving).Take(Math.Max(0, All.Count(t => !t._leaving) - 10)).ToList()) old.Vanish(); Closed += (_, _) => { All.Remove(this); if (!All.Any(t => t.B.Up)) Watch(false); };
         Move(); Show(); Move(); Wake();
     }
     // ───── catching in flight; Grab runs on the mouse hook's thread, so it only reads a finished list ─────
-    static volatile (double X, double Y, double Reach, Toy T)[] _flying = []; public static volatile bool HookHeld; bool _hooked;
-    public static bool Grab(int x, int y)
+    static volatile (double X, double Y, double Reach, bool Again, int Since, Toy T)[] _flying = []; public static volatile bool HookHeld; bool _hooked;
+    public static bool Grab(int x, int y, int time)
     {
-        foreach (var f in _flying) if ((x - f.X) * (x - f.X) + (y - f.Y) * (y - f.Y) < f.Reach * f.Reach) { HookHeld = true; var t = f.T; t.Dispatcher.BeginInvoke(DispatcherPriority.Send, () => { t.Hold(() => { N.GetCursorPos(out var c); return (c.X, c.Y); }, true, (t.B.X - x) * .4, (t.B.Y - y) * .4, true); }); return true; }
+        foreach (var f in _flying) if ((!f.Again || unchecked((uint)(time - f.Since)) < System.Windows.Forms.SystemInformation.DoubleClickTime) && (x - f.X) * (x - f.X) + (y - f.Y) * (y - f.Y) < f.Reach * f.Reach) { HookHeld = true; var t = f.T; t.Dispatcher.BeginInvoke(DispatcherPriority.Send, () => t.Pressed(new N.POINT { X = x, Y = y }, time, true)); return true; }
         return false;
+    }
+    /// <summary>What the hook may catch: whatever is in the air or rolls, and the spot of a first click, because the paper may be gone from there by the second.</summary>
+    static void Catchable()
+    {
+        var live = All.Where(t => !t._leaving).ToList(); _flying = live.Where(t => t._once).Select(t => ((double)t._click.X, (double)t._click.Y, 10 * t.B.K, true, t._clicked, t)).Concat(live.Where(t => !t.Held && !t.B.Still && !t.B.Gone).Where(t => !(t.B.Boat && t.B.Floor)).Select(t => (t.B.X, t.B.Y, t.B.R * (t.B.Ball ? 1.35 : 1.9), false, 0, t))).ToArray();
     }
     public void ApplyPrivacy() => N.SetWindowDisplayAffinity(_h, App.Set.Private && !App.Demo ? 0x11u : 0u);
     void Move() => N.SetWindowPos(_h, 0, (int)Math.Round(B.X - _px / 2.0), (int)Math.Round(B.Y - _px / 2.0), _px, _px, 0x4 | 0x10);
 
-    N.POINT _click; int _clicked = -10000;
-    void Pressed(N.POINT p)
+    // ───── clicks: a press only becomes a drag once the pointer moves; until then the paper stays exactly where it is, or resting planes would take off at every click ─────
+    public static Func<(int, int)> Pointer = () => { N.GetCursorPos(out var c); return (c.X, c.Y); }; public static Func<bool> Button = N.LeftDown; public static Func<N.POINT> ClickAt = N.ClickPos;      // the self-test plays its own mouse
+    N.POINT _click; int _clicked; bool _once, _waits, _eases; double _grabbed;
+    bool Again(int time) => _once && unchecked((uint)(time - _clicked)) < System.Windows.Forms.SystemInformation.DoubleClickTime;
+    /// <summary>Two clicks soon after each other unfold it, even if it moved in between. If it was dragged after the first, that one doesn't count.</summary>
+    void Pressed(N.POINT p, int time, bool hooked)
     {
-        bool twice = Environment.TickCount - _clicked < System.Windows.Forms.SystemInformation.DoubleClickTime && Math.Abs(p.X - _click.X) < 8 && Math.Abs(p.Y - _click.Y) < 8; _click = p; _clicked = twice ? -10000 : Environment.TickCount;
-        if (twice) Unfold(); else Hold(() => { N.GetCursorPos(out var c); return (c.X, c.Y); }, true, B.X - p.X, B.Y - p.Y);
+        if (_leaving) return; if (Again(time)) { _once = false; Unfold(); return; } _click = p; _clicked = time; _once = true;
+        Hold(Pointer, true, B.X - p.X, B.Y - p.Y, hooked, true); Catchable();
     }
-    public void Hold(Func<(int, int)> hand, bool real, double gx = 0, double gy = 0, bool hooked = false) { if (_leaving) return; _hooked = hooked; _hand = hand; _real = real; _gx = gx; _gy = gy; _trail.Clear(); B.Still = B.Floor = false; if (real && !hooked) N.SetCapture(_h); N.Topmost(_h); Wake(); }
+    public void Hold(Func<(int, int)> hand, bool real, double gx = 0, double gy = 0, bool hooked = false, bool click = false) { if (_leaving) return; _hooked = hooked; _hand = hand; _real = real; _gx = gx; _gy = gy; _trail.Clear(); _waits = click; _eases = false; if (!click) Drag(); if (real && !hooked) N.SetCapture(_h); Wake(); }
+    void Drag() { _eases = _waits && _hooked; _waits = _once = false; _grabbed = _now; B.Still = B.Floor = false; N.Topmost(_h); }
     // Windows sometimes drops the capture between two windows or monitors, so only the button itself decides when the hand lets go (see Go).
     /// <summary>Lets go with the speed of the last moments of the hand's movement.</summary>
-    public void LetGo() { if (!Held) return; Follow(); var (vx, vy) = Speed(); Fling(vx, vy); }
+    public void LetGo() { if (!Held) return; Follow(); if (_waits) { Rest(); return; } var (vx, vy) = Speed(); Fling(vx, vy); }
+    /// <summary>It was only a click: what lies there stays, what rolls stops, a boat sails on, and what was caught in the air falls from there.</summary>
+    void Rest() { _hand = null; _waits = false; if (_real) { _real = false; N.ReleaseCapture(); } if (!B.Floor && !B.Still) B.Throw(0, 0); else if (!B.Boat) B.VX = 0; Wake(); }
     /// <summary>Right behind the taskbar, so that hides the hull. When a fullscreen app covers the taskbar, it covers the boat too.</summary>
     void Under()
     {
@@ -304,7 +316,11 @@ sealed class Toy : Window
     double _checked;
     public void Fling(double vx, double vy) { _hand = null; if (_real) { _real = false; N.ReleaseCapture(); } B.Throw(vx, vy); if (B.Boat) Under(); _spin.X = (float)(vy / B.R * .5); Wake(); }
     (double, double) Speed() { if (_trail.Count < 2) return (0, 0); var a = _trail.Peek(); var b = _trail.Last(); double t = Math.Max(.012, b.t - a.t); return ((b.x - a.x) / t, (b.y - a.y) / t); }
-    void Follow() { var (x, y) = _hand(); B.Place(x + _gx, y + _gy); _trail.Enqueue((_now, B.X, B.Y)); while (_trail.Count > 2 && _now - _trail.Peek().t > .085) _trail.Dequeue(); }
+    void Follow()
+    {
+        var (x, y) = _hand(); _trail.Enqueue((_now, x, y)); while (_trail.Count > 2 && _now - _trail.Peek().t > .085) _trail.Dequeue(); if (_waits) { if (Math.Abs(x - _click.X) < 5 * B.K && Math.Abs(y - _click.Y) < 5 * B.K) return; Drag(); }
+        double q = _eases ? .4 + .6 * Math.Exp(-6 * (_now - _grabbed)) : 1; B.Place(x + _gx * q, y + _gy * q);      // caught far from its middle, it slides closer to the hand little by little
+    }
 
     public void Unfold()
     {
@@ -313,13 +329,13 @@ sealed class Toy : Window
     }
     public void Vanish()
     {
-        if (_leaving) return; _leaving = true; _hand = null; Relieved(); IsHitTestVisible = false; if (_real) { _real = false; N.ReleaseCapture(); } var f = new DoubleAnimation(0, TimeSpan.FromMilliseconds(170)); f.Completed += (_, _) => Close(); _look.BeginAnimation(OpacityProperty, f);
+        if (_leaving) return; _leaving = true; _hand = null; Catchable(); Relieved(); IsHitTestVisible = false; if (_real) { _real = false; N.ReleaseCapture(); } var f = new DoubleAnimation(0, TimeSpan.FromMilliseconds(170)); f.Completed += (_, _) => Close(); _look.BeginAnimation(OpacityProperty, f);
     }
     /// <summary>The note opens again: its toy stops where it is, and goes once the note has been drawn.</summary>
     public static void Taken(NoteData n, Action open)
     {
         var mine = All.Where(t => t.D == n && !t._leaving).ToList(); foreach (var t in mine) { t._leaving = true; t._hand = null; t.Relieved(); t.IsHitTestVisible = false; if (t._real) { t._real = false; N.ReleaseCapture(); } }
-        open(); foreach (var t in mine) App.Frames(3, t.Close);
+        Catchable(); open(); foreach (var t in mine) App.Frames(3, t.Close);
     }
     /// <summary>Where the toy of a note is right now, or null.</summary>
     public static Point? At(NoteData n) => All.LastOrDefault(t => t.D == n) is { } t ? new Point(t.B.X, t.B.Y) : null;
@@ -344,7 +360,7 @@ sealed class Toy : Window
     static void Survey(List<Toy> live)
     {
         double now = Clock, since = now - _seen; if (now > _hot && since < .095 || !live.Any(t => !t.B.Boat && (t.Held || !t.B.Still || t.B.Up))) return;
-        var next = Windows(); _seen = now; var was = Body.Ledges; var loose = live.Where(t => !t.B.Boat && !t.Held).ToList();
+        var next = Windows(); _seen = now; var was = Body.Ledges; var loose = live.Where(t => !t.B.Boat && (!t.Held || t._waits)).ToList();
         if (loose.Any(t => !t.B.Still) ? !Same(was, next) : loose.Where(t => t.B.Up).Select(t => t.B.Seat).Distinct().Any(id => !Same(was.Where(l => l.Id == id), next.Where(l => l.Id == id)))) _hot = now + (_drag ? 10 : .5);
         var at = loose.Select(t => (t.B.X, t.B.Y)).ToList(); Body.Shift(next, since > .5 ? 0 : since, loose.Select(t => t.B).ToList()); for (int i = 0; i < loose.Count; i++) if (at[i] != (loose[i].B.X, loose[i].B.Y)) loose[i].Move();
     }
@@ -364,7 +380,7 @@ sealed class Toy : Window
         var live = All.Where(t => !t._leaving).ToList(); Survey(live);
         foreach (var t in live) t.Go(dt);
         for (int i = 0; i < live.Count; i++) for (int j = i + 1; j < live.Count; j++) if (live[i].B.Ball && live[j].B.Ball && Body.Bump(live[i].B, live[j].B, live[i].Held, live[j].Held)) { live[i].Move(); live[j].Move(); }
-        _flying = live.Where(t => !t.Held && !t.B.Still && !t.B.Gone).Where(t => !(t.B.Boat && t.B.Floor)).Select(t => (t.B.X, t.B.Y, t.B.R * (t.B.Ball ? 1.35 : 1.9), t)).ToArray();
+        Catchable();
         bool up = live.Any(t => t.B.Up); Watch(up); if (!(up && Clock < _hot) && live.All(t => !t.Held && t._was == null && (t.B.Still || t.B.Boat && t.B.Floor && t.B.Splash < .06)))
         {   // boats that only bob along don't need every frame
             if (!up) Body.Ledges = []; if (_running) { _running = false; CompositionTarget.Rendering -= Tick; } if (live.All(t => t.B.Still)) _calm?.Stop(); else { _calm ??= new DispatcherTimer(TimeSpan.FromMilliseconds(33), DispatcherPriority.Render, (_, _) => Turn(.033), Application.Current.Dispatcher); _calm.Start(); }
@@ -373,7 +389,7 @@ sealed class Toy : Window
     }
     void Go(double dt)
     {
-        _now += dt; if (Held) { if (_real && !(_hooked ? HookHeld : N.LeftDown())) { LetGo(); return; } Follow(); (B.VX, B.VY) = Speed(); } else if (B.Still) return; else B.Step(dt); if (B.Gone) { _leaving = true; Relieved(); Close(); return; } if (_was != null) { Move(); Along(); return; }
+        _now += dt; if (Held) { if (_real && !(_hooked ? HookHeld : Button())) { LetGo(); return; } Follow(); if (_waits) return; (B.VX, B.VY) = Speed(); } else if (B.Still) return; else B.Step(dt); if (B.Gone) { _leaving = true; Relieved(); Close(); return; } if (_was != null) { Move(); Along(); return; }
         double v = Math.Sqrt(B.VX * B.VX + B.VY * B.VY);
         if (B.Boat)
         {

@@ -40,7 +40,7 @@ static partial class Demo
             catch (Exception e) { _log.AppendLine("FAILED " + e); }
             File.WriteAllText(Path.Combine(dir, "sound.txt"), _log.ToString()); Application.Current.Shutdown(); return;
         }
-        if (part switch { "calc" => CalcTest, "tack" => TackTest, "stack" => StackTest, "boat" => BoatTest, "ledge" => LedgeTest, "swap" => SwapTest, "frames" => FramesTest, "white" => WhiteTest, "shelf" => ShelfTest, "hand" => HandTest, _ => (Func<Task>)null } is { } more) { await Part(part, more); return; }
+        if (part switch { "calc" => CalcTest, "tack" => TackTest, "stack" => StackTest, "boat" => BoatTest, "ledge" => LedgeTest, "swap" => SwapTest, "click" => ClickTest, "frames" => FramesTest, "white" => WhiteTest, "shelf" => ShelfTest, "hand" => HandTest, _ => (Func<Task>)null } is { } more) { await Part(part, more); return; }
         if (part == "notion") { try { await NotionTest(); } catch (Exception e) { _log.AppendLine("FAILED " + e); } File.WriteAllText(Path.Combine(dir, "notion.txt"), _log.ToString()); Application.Current.Shutdown(); return; }
         if (part is "colours" or "convert") { try { await (part == "colours" ? ColourTest() : ConvertTest()); } catch (Exception e) { _log.AppendLine("FAILED " + e); } File.WriteAllText(Path.Combine(dir, part + ".txt"), _log.ToString()); Application.Current.Shutdown(); return; }
         if (part == "word") { try { await WordTest(); } catch (Exception e) { _log.AppendLine("FAILED " + e); } File.WriteAllText(Path.Combine(dir, "word.txt"), _log.ToString()); Application.Current.Shutdown(); return; }

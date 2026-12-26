@@ -19,14 +19,14 @@ sealed class MouseHook
         t.Start();
     }
 
-    unsafe nint Proc(int code, nint w, nint l)
+    public unsafe nint Proc(int code, nint w, nint l)
     {
         if (code == 0)
         {
             var m = (N.MSLL*)l;
             // A plane or ball in flight is caught here: by the time Windows looks for the window under the pointer, it has flown on.
             if (_caught && w == 0x202) { _caught = false; Toy.HookHeld = false; return 1; }
-            if (m->extra != N.Sig && !Off && w == 0x201 && Toy.Grab(m->pt.X, m->pt.Y)) { _caught = true; return 1; }
+            if (m->extra != N.Sig && !Off && w == 0x201 && Toy.Grab(m->pt.X, m->pt.Y, (int)m->time)) { _caught = true; return 1; }
             if (m->extra != N.Sig && !Off)
             {
                 try
