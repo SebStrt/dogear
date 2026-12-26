@@ -2,6 +2,7 @@
 bin/
 obj/
 app/
+dist/
 *.pdb
 
 # private: notes, recordings and everything that shows the owner's screen

@@ -16,6 +16,11 @@
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <NoWarn>$(NoWarn);WFO0003;CA1416;CS0649;CS0169</NoWarn>
   </PropertyGroup>
+  <!-- keeps the folder it was built in (and with it the user name) out of the finished files -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <Deterministic>true</Deterministic>
+    <PathMap>$(MSBuildProjectDirectory)=/_/</PathMap>
+  </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="curl.hlsl" LogicalName="curl.hlsl" />
   </ItemGroup>
