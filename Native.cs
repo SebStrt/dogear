@@ -205,6 +205,7 @@ static unsafe class N
     [DllImport("user32")] static extern short GetAsyncKeyState(int k);
     public static bool LeftDown() => GetAsyncKeyState(GetSystemMetrics(23) != 0 ? 2 : 1) < 0;
     [DllImport("user32")] static extern bool GetWindowRect(nint h, out RECT r);
+    public static RECT Rect(nint h) { GetWindowRect(h, out var r); return r; }
     static readonly Dictionary<(int, int), nint> _trays = [];
     /// <summary>The taskbar at the bottom of a monitor, or 0.</summary>
     public static nint Tray(RECT m)

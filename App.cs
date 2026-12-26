@@ -25,6 +25,9 @@ sealed class App : Application
     public static void Ui(Action a) => Current?.Dispatcher.BeginInvoke(a);
     public static void After(int ms, Action a) { var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(ms) }; t.Tick += (_, _) => { t.Stop(); a(); }; t.Start(); }
 
+    /// <summary>After so many drawn frames. Unlike After it also comes on time while something is moving: timers wait until all drawing is done.</summary>
+    public static void Frames(int n, Action a) { TimeSpan last = default; EventHandler h = null; h = (_, e) => { var t = ((RenderingEventArgs)e).RenderingTime; if (t == last) return; last = t; if (--n > 0) return; CompositionTarget.Rendering -= h; a(); }; CompositionTarget.Rendering += h; }
+
     void Begin(string[] args)
     {
         var tip = new Style(typeof(ToolTip)); tip.Setters.Add(new Setter(Control.BackgroundProperty, Ink.B(Color.FromRgb(0x14, 0x15, 0x19)))); tip.Setters.Add(new Setter(Control.ForegroundProperty, Ink.Chalk)); tip.Setters.Add(new Setter(Control.BorderBrushProperty, Ink.B(Color.FromRgb(0x4A, 0x4B, 0x54)))); tip.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(9, 5, 9, 6))); Resources[typeof(ToolTip)] = tip;

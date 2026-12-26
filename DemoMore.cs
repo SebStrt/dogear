@@ -201,6 +201,48 @@ static partial class Demo
         a.Close(); b.Close();
     }
 
+    // ───── from note to toy and back: watched from outside, by what the windows really show ─────
+    [DllImport("user32")] static extern bool PrintWindow(nint h, nint dc, uint f); [DllImport("user32")] static extern bool GetWindowRect(nint h, out N.RECT r); [DllImport("gdi32")] static extern nint CreateCompatibleDC(nint dc); [DllImport("gdi32")] static extern bool DeleteDC(nint dc); [DllImport("gdi32")] static extern nint SelectObject(nint dc, nint o); [DllImport("gdi32")] static extern bool DeleteObject(nint o);
+    [StructLayout(LayoutKind.Sequential)] struct BMI { public int size, w, h; public short planes, bits; public int comp, img, x, y, used, imp, c; } [DllImport("gdi32")] static extern nint CreateDIBSection(nint dc, ref BMI i, uint use, out nint bits, nint sec, uint off);
+    /// <summary>The middle of the white paper in a window, in screen pixels; null if it shows none.</summary>
+    static unsafe (double x, double y)? Seen(nint h)
+    {
+        if (!GetWindowRect(h, out var r) || r.W <= 0 || r.H <= 0) return null; var i = new BMI { size = 40, w = r.W, h = -r.H, planes = 1, bits = 32 }; nint dc = CreateCompatibleDC(0), bmp = CreateDIBSection(dc, ref i, 0, out var bits, 0, 0), old = SelectObject(dc, bmp); PrintWindow(h, dc, 2); double sx = 0, sy = 0; int n = 0; var p = (byte*)bits;
+        for (int y = 0; y < r.H; y += 3) for (int x = 0; x < r.W; x += 3) if (p[(y * r.W + x) * 4 + 1] > 90) { sx += x; sy += y; n++; } SelectObject(dc, old); DeleteObject(bmp); DeleteDC(dc); return n < 40 ? null : (r.L + sx / n, r.T + sy / n);
+    }
+    sealed class Watcher
+    {
+        public double Two, None, Over; volatile bool _end; readonly Thread _t; public int Looks;
+        public Watcher()
+        {
+            _t = new Thread(() =>
+            {
+                var c = System.Diagnostics.Stopwatch.StartNew(); double last = 0; uint me = (uint)Environment.ProcessId; while (!_end)
+                {
+                    var hs = new List<nint>(); N.EnumWindows((h, _) => { if (N.IsWindowVisible(h) && N.Pid(h) == me && N.Title(h) is "Dogear note" or "Dogear paper" && N.IsWindowVisible(h)) hs.Add(h); return true; }, 0); var at = hs.Select(Seen).Where(s => s != null).Select(s => s.Value).ToList(); double now = c.Elapsed.TotalMilliseconds, dt = now - last; last = now; if (Looks++ == 0) continue;
+                    if (at.Count == 0) None += dt; else if (at.Count > 1) { Over += dt; if (Math.Abs(at[0].x - at[1].x) + Math.Abs(at[0].y - at[1].y) > 45) Two += dt; }
+                }
+            }) { IsBackground = true }; _t.Start();
+        }
+        public void Stop() { _end = true; _t.Join(1000); }
+    }
+    static async Task SwapTest()
+    {
+        int busy = 0; EventHandler load = (_, _) => { if (busy > 0) { var t = System.Diagnostics.Stopwatch.StartNew(); while (t.ElapsedMilliseconds < busy) Thread.SpinWait(200); } }; CompositionTarget.Rendering += load; var (m, s, _) = App.Corner.Where;
+        try
+        {
+            foreach (int ms in new[] { 0, 14 }) foreach (string what in new[] { "plane", "ball", "boat" }) foreach (bool held in new[] { true, false })
+            {
+                var d = Fresh("Groceries\nolive oil", 6); d.X = m.L + m.W / 2; var w = App.Notes.Show(d, false); await Wait(200); double x = d.X + (what == "boat" ? 135 : 8) * s, y = d.Y + (what == "boat" ? 3 : what == "ball" ? d.H - 8 : d.H / 2) * s, vx = 0; var clock = System.Diagnostics.Stopwatch.StartNew(); double t0 = 0, x0 = x; (int, int) Hand() { double t = clock.Elapsed.TotalSeconds; return ((int)(x0 + vx * (t - t0)), (int)y); }
+                busy = ms; if (what == "boat") w.Boat(Hand, (int)x, (int)y); else w.Pull(what == "ball", Hand, (int)x, (int)y); await Wait(60); if (what != "plane") y += (what == "ball" ? -.5 * d.H : 160) * s; if (what != "boat") x0 += .5 * d.W * s; for (int i = 0; i < 100 && d.Deleted == null; i++) await Task.Delay(4); t0 = clock.Elapsed.TotalSeconds; vx = -900 * s;
+                var see = new Watcher(); if (!held) { await Task.Delay(20); w.Release(); } for (int i = 0; i < 200 && Toy.All.Count == 0; i++) await Task.Delay(4); double born = clock.Elapsed.TotalMilliseconds, gone = 0; w.Closed += (_, _) => gone = clock.Elapsed.TotalMilliseconds; for (int i = 0; i < 60 && (gone == 0 || i < 14); i++) await Task.Delay(25); see.Stop(); string note = $"{what}, {(held ? "still held" : "let go")}{(ms > 0 ? ", PC busy" : "")}";
+                Ok($"{note}: two apart for {see.Two:0} ms, none for {see.None:0} ms (both windows {see.Over:0} ms, note closed after {gone - born:0} ms, {see.Looks} looks)", see.Looks > 8 && see.Two < 12 && see.None < 12 && gone > 0);
+                if (Toy.All.Count == 0) continue; var toy = Toy.All[0]; if (held) toy.LetGo(); await Wait(100); see = new Watcher(); await Wait(20); toy.Unfold(); await Wait(500); see.Stop(); Ok($"{note}, unfolded: two apart for {see.Two:0} ms, none for {see.None:0} ms (both windows {see.Over:0} ms)", see.Two < 12 && see.None < 12 && Toy.All.Count == 0 && d.Deleted == null); busy = 0; if (d.Deleted == null) App.Notes.Show(d, false).Close(); await Wait(60);
+            }
+        }
+        finally { CompositionTarget.Rendering -= load; }
+    }
+
     static async Task BoatTest()
     {
         var (m, s, _) = App.Corner.Where; var d = Fresh("Groceries\nolive oil\n2 lemons\nbread (the dark one)\nand something nice\nfor Saturday", 1); var w = App.Notes.Show(d, false); await Wait(250); int hx = 0, hy = 0; void At(double p) { hx = d.X + (int)(135 * s); hy = d.Y + (int)((3 + 143 * p) * s); } At(0); w.Boat(() => (hx, hy), hx, hy); foreach (var p in new[] { .2, .42, .6, .78, .93 }) { At(p); await Wait(420); Snap(w); } w.Release(); await Wait(900); Ok("let go early and it opens up again", d.Deleted == null && Toy.All.Count == 0 && w.IsVisible); Snap(w);

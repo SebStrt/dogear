@@ -58,11 +58,11 @@ sealed partial class NotesService
     }
     public void Reopen(NoteData n)
     {
-        if (n.Stack != null && !n.Filed && n.Under) { Show(n, false); return; } Toy.Taken(n); if (!All.Contains(n)) { All.Add(n); Forgotten.Remove(n.Id); }      // an empty one was forgotten at once
+        if (n.Stack != null && !n.Filed && n.Under) { Show(n, false); return; } if (!All.Contains(n)) { All.Add(n); Forgotten.Remove(n.Id); }      // an empty one was forgotten at once
         n.Filed = false; n.Deleted = null; var (mon, s, _) = App.Corner.Where;
         if (n.X <= 0 && n.Y <= 0 || App.Corner.NearCorner(n.X + (int)(n.W * s), n.Y + (int)(n.H * s))) { n.X = mon.R - (int)((CornerWindow.S + 320) * s); n.Y = mon.B - (int)(470 * s); }
         foreach (var x in Stack(n)) { x.Filed = false; x.Under = x != n; x.X = n.X; x.Y = n.Y; }
-        Show(n, true); Dirty();
+        Toy.Taken(n, () => Show(n, true)); Dirty();
     }
     /// <summary>A stack goes as a whole and comes back as a whole.</summary>
     public void FileAway(NoteData n) { foreach (var x in Stack(n)) { x.Filed = true; if (x.Blank) { Unclip(x); Forget(x); } } Dirty(); }
@@ -165,7 +165,7 @@ sealed partial class NoteWindow : Window
         var (mon, s, _) = App.Corner.Where;
         // If its monitor is gone, bring the note back to somewhere visible.
         var c = new N.POINT { X = D.X + 30, Y = D.Y + 14 }; if (N.MonitorFromPoint(c, 0) == 0) { D.X = mon.R - (int)(900 * s); D.Y = mon.B - (int)(500 * s); }
-        if (pop) { _s = .25; _ang = -14; _unfold = 0; _gripPt = new(0, 0); }
+        if (pop) { _s = .25; _ang = -14; _unfold = 0; double k = N.ScaleAt(D.X, D.Y); _gripPt = Toy.At(D) is { } t ? new((Math.Clamp((t.X - D.X) / k, 0, D.W) - D.W / 3 * _s) / (1 - _s), (Math.Clamp((t.Y - D.Y) / k, 0, D.H) - D.H / 3 * _s) / (1 - _s)) : new(0, 0); Transform(); }      // unfolded, it grows out of the plane, ball or boat
         Begin(D.X, D.Y); if (pop) Track();
     }
     public void Focus2() { App.After(120, () => { Activate(); _text.Focus(); _text.CaretIndex = _text.Text.Length; }); }

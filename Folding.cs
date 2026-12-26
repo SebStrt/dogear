@@ -313,9 +313,22 @@ sealed class Toy : Window
     }
     public void Vanish()
     {
-        if (_leaving) return; _leaving = true; _hand = null; IsHitTestVisible = false; if (_real) { _real = false; N.ReleaseCapture(); } var f = new DoubleAnimation(0, TimeSpan.FromMilliseconds(170)); f.Completed += (_, _) => Close(); _look.BeginAnimation(OpacityProperty, f);
+        if (_leaving) return; _leaving = true; _hand = null; Relieved(); IsHitTestVisible = false; if (_real) { _real = false; N.ReleaseCapture(); } var f = new DoubleAnimation(0, TimeSpan.FromMilliseconds(170)); f.Completed += (_, _) => Close(); _look.BeginAnimation(OpacityProperty, f);
     }
-    public static void Taken(NoteData n) { foreach (var t in All.Where(t => t.D == n).ToList()) t.Vanish(); }
+    /// <summary>The note opens again: its toy stops where it is, and goes once the note has been drawn.</summary>
+    public static void Taken(NoteData n, Action open)
+    {
+        var mine = All.Where(t => t.D == n && !t._leaving).ToList(); foreach (var t in mine) { t._leaving = true; t._hand = null; t.Relieved(); t.IsHitTestVisible = false; if (t._real) { t._real = false; N.ReleaseCapture(); } }
+        open(); foreach (var t in mine) App.Frames(3, t.Close);
+    }
+    /// <summary>Where the toy of a note is right now, or null.</summary>
+    public static Point? At(NoteData n) => All.LastOrDefault(t => t.D == n) is { } t ? new Point(t.B.X, t.B.Y) : null;
+
+    // ───── taking over from the note's window: that one stays underneath and moves along until this one has been drawn, so there are never two papers and never none ─────
+    Window _was; nint _wasH; N.RECT _wasAt; double _bx, _by;
+    public void Relieve(Window note, nint h) { _was = note; _wasH = h; _wasAt = N.Rect(h); (_bx, _by) = (B.X, B.Y); App.Frames(3, Relieved); }
+    void Along() => N.SetWindowPos(_wasH, 0, _wasAt.L + (int)Math.Round(B.X - _bx), _wasAt.T + (int)Math.Round(B.Y - _by), 0, 0, 0x1 | 0x4 | 0x10);
+    void Relieved() { if (_was is not { } w) return; _was = null; w.Hide(); Dispatcher.BeginInvoke(w.Close, DispatcherPriority.Send); }
     public static void Resettle() { Body.World = Body.Desks(); foreach (var t in All.Where(t => !t.Held)) { t.B.Place(t.B.X, t.B.Y); t.B.Throw(0, 0); } Wake(); }
 
     static DispatcherTimer _calm;
@@ -352,7 +365,7 @@ sealed class Toy : Window
         foreach (var t in live) t.Go(dt);
         for (int i = 0; i < live.Count; i++) for (int j = i + 1; j < live.Count; j++) if (live[i].B.Ball && live[j].B.Ball && Body.Bump(live[i].B, live[j].B, live[i].Held, live[j].Held)) { live[i].Move(); live[j].Move(); }
         _flying = live.Where(t => !t.Held && !t.B.Still && !t.B.Gone).Where(t => !(t.B.Boat && t.B.Floor)).Select(t => (t.B.X, t.B.Y, t.B.R * (t.B.Ball ? 1.35 : 1.9), t)).ToArray();
-        bool up = live.Any(t => t.B.Up); Watch(up); if (!(up && Clock < _hot) && live.All(t => !t.Held && (t.B.Still || t.B.Boat && t.B.Floor && t.B.Splash < .06)))
+        bool up = live.Any(t => t.B.Up); Watch(up); if (!(up && Clock < _hot) && live.All(t => !t.Held && t._was == null && (t.B.Still || t.B.Boat && t.B.Floor && t.B.Splash < .06)))
         {   // boats that only bob along don't need every frame
             if (!up) Body.Ledges = []; if (_running) { _running = false; CompositionTarget.Rendering -= Tick; } if (live.All(t => t.B.Still)) _calm?.Stop(); else { _calm ??= new DispatcherTimer(TimeSpan.FromMilliseconds(33), DispatcherPriority.Render, (_, _) => Turn(.033), Application.Current.Dispatcher); _calm.Start(); }
         }
@@ -360,7 +373,7 @@ sealed class Toy : Window
     }
     void Go(double dt)
     {
-        _now += dt; if (Held) { if (_real && !(_hooked ? HookHeld : N.LeftDown())) { LetGo(); return; } Follow(); (B.VX, B.VY) = Speed(); } else if (B.Still) return; else B.Step(dt); if (B.Gone) { _leaving = true; Close(); return; }
+        _now += dt; if (Held) { if (_real && !(_hooked ? HookHeld : N.LeftDown())) { LetGo(); return; } Follow(); (B.VX, B.VY) = Speed(); } else if (B.Still) return; else B.Step(dt); if (B.Gone) { _leaving = true; Relieved(); Close(); return; } if (_was != null) { Move(); Along(); return; }
         double v = Math.Sqrt(B.VX * B.VX + B.VY * B.VY);
         if (B.Boat)
         {
@@ -440,7 +453,7 @@ sealed partial class NoteWindow
                 _leaving = true; Dispatcher.BeginInvoke(() =>            // not while drawing: making a window draws a frame of its own
                 {
                     var toy = new Toy(D, _bend == Bend.Ball, _skin, _scale, l.x, l.y, boat: _bend == Bend.Boat); bool held = _heldBend; _heldBend = false; if (held) toy.Hold(_hand, _realPull); else toy.Fling(_vx2, _vy2);
-                    IsHitTestVisible = false; App.After(30, Close);
+                    IsHitTestVisible = false; toy.Relieve(this, _h);
                 }, DispatcherPriority.Send); return true;
             }
         }
