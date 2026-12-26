@@ -28,6 +28,7 @@ sealed class App : Application
     void Begin(string[] args)
     {
         var tip = new Style(typeof(ToolTip)); tip.Setters.Add(new Setter(Control.BackgroundProperty, Ink.B(Color.FromRgb(0x14, 0x15, 0x19)))); tip.Setters.Add(new Setter(Control.ForegroundProperty, Ink.Chalk)); tip.Setters.Add(new Setter(Control.BorderBrushProperty, Ink.B(Color.FromRgb(0x4A, 0x4B, 0x54)))); tip.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(9, 5, 9, 6))); Resources[typeof(ToolTip)] = tip;
+        bool fresh = !File.Exists(Path.Combine(Store.Dir, "settings.dat"));      // asked now, because the corner window already saves the settings
         Set = Store.Load<Settings>("settings"); if (Environment.GetEnvironmentVariable("DOGEAR_VISIBLE") != null) Set.Private = false; Clips = new(); Shelf = new(); Undo = new(); Notes = new(); Media = new(); Blue = new(); Focus = new(); Notion = new(); Colours = new(); Dropper = new(); Reader = new(); Tacks = new();
         var hook = new MouseHook(); Corner = new CornerWindow(hook); if (!Demo || args.Length > 2 && args[2] == "throw") hook.Start();
         _msg = new HwndSource(new HwndSourceParameters("Dogear messages") { WindowStyle = 0, Width = 0, Height = 0 }); _msg.AddHook(Msg);
@@ -42,7 +43,7 @@ sealed class App : Application
         new Thread(() => { while (true) { _knock.WaitOne(); Ui(() => Corner.Open(null)); } }) { IsBackground = true }.Start();
         var quit = new EventWaitHandle(false, EventResetMode.AutoReset, "DogearQuit"); new Thread(() => { quit.WaitOne(); Ui(Quit); }) { IsBackground = true }.Start();
         SessionEnding += (_, _) => Flush();
-        if (Set is { } && !File.Exists(Path.Combine(Store.Dir, "settings.dat"))) { Set.Save(); After(1500, () => Corner.Hint("notes", "Pull this corner")); }
+        if (fresh) { Set.Save(); After(1500, () => Corner.Hint("notes", "Pull this corner")); }
         if (AutoStart) AutoStart = true;      // keeps the entry right if the app was moved
         Log.Write("Started");
     }

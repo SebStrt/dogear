@@ -78,7 +78,7 @@ powershell -ExecutionPolicy Bypass -File tools\release.ps1
 - It stops without making anything if the user name, the project path, or git's name or email is in a packed file (plain text or UTF-16), or if the build holds other files than the list at the top of the script. `PathMap` in `Dogear.csproj` keeps the path out of every Release build.
 - The `README.txt` in the zip comes from `tools/release-README.txt`; `{version}` is filled in. Keep it in step with the app.
 - The zip needs Microsoft's .NET 10 Desktop Runtime. A version with .NET included would be about 71 MB (estimated) and can't be built here yet: it needs `Microsoft.NETCore.App.Runtime.win-x64` and `Microsoft.WindowsDesktop.App.Runtime.win-x64` 10.0.15 from nuget.org, 40 and 39 MB. Build it with `-p:DisableTransitiveFrameworkReferenceDownloads=true`, or it wants the ASP.NET one too (13 MB).
-- **Trying the zip next to the running Dogear:** a second normal start only opens the corner of the first and ends, whatever `DOGEAR_DATA` says. `--quit` also reaches whichever Dogear is running. So a real start needs the user's Dogear closed (ask first). If "Start with Windows" is on, a copy started normally also points that entry at itself; starting the real app again puts it right.
+- **Trying the zip next to the running Dogear:** a second normal start only opens the corner of the first and ends, whatever `DOGEAR_DATA` says. `--quit` also reaches whichever Dogear is running. So a real start needs the user's Dogear closed (ask first). If "Start with Windows" is on, a copy started normally also points that entry at itself; starting the real app again puts it right. Claude's tools may then still see the wrong path in their own copy of the registry; `StdRegProv` (WMI) reads the real one.
 - `--demo` runs do work side by side; `calc`, `shelf`, `notion` and `convert` show nothing on screen. `DOGEAR_EXE=<path>` makes `tools/test.sh` test another copy.
 - To see what happens without .NET: set `DOTNET_ROOT` and `DOTNET_ROOT_X64` to an empty folder and `DOTNET_DISABLE_GUI_ERRORS=1`, and start `Dogear.exe --icon <file>`, which never gets as far as a second Dogear.
 
@@ -86,8 +86,10 @@ powershell -ExecutionPolicy Bypass -File tools\release.ps1
 - **By the user:** opening, clipboard and new note shortcuts; song display and buttons; switching sound output; connecting and disconnecting Bluetooth headphones.
 - **By self-test:** all gestures, undo of files and apps, encryption, volumes, mute.
 - **With real mouse input:** peel, close, click-through to the taskbar, file drop, tear, filing a note.
+- **The download (26 December 2026):** unzipped into a folder with a space in its path and started normally with empty data: it runs, opens the corner, closes and starts again, and writes nothing next to its exe. The first-start hint ("Pull this corner") was checked in a renamed copy. Without .NET, Windows' message says to install the .NET Desktop Runtime and offers the download.
 
 ## Not tested
+- The download on another PC, on Windows 10, or with the Windows warning about unsigned apps
 - Turning Bluetooth on and off (this disconnects Bluetooth mice and keyboards)
 - Pairing a new device
 - Really muting the microphone (only "accepts the command" was checked)
