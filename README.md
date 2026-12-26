@@ -60,7 +60,7 @@ All notes appear as coloured cards in a four-column grid on one Notion page, and
 | Delete a card | Nothing: the note stays, and returns to the page when you edit it |
 | Same note edited on both sides | Both versions are kept |
 
-Build: `dotnet publish -c Release -o app`. Self-test: `app\Dogear.exe --demo <folder> screen` (or `logic`).
+Build: `dotnet publish -c Release -o app`.
 
 ## Licence
 [MIT](LICENSE). The download also holds two files by Microsoft with their own terms, see [THIRD-PARTY.txt](THIRD-PARTY.txt). The website uses the font Architects Daughter under the [SIL Open Font License](promo/website/site/fonts/OFL.txt).

@@ -15,8 +15,7 @@ promo/*
 log.txt
 
 # local settings
-.claude/*
-!.claude/launch.json
+.claude/
 CLAUDE.local.md
 .vs/
 *.user
